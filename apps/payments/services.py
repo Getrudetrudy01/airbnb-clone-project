@@ -111,9 +111,18 @@ def _expire_session_quietly(session_id, api_key):
 
 
 def refund(payment):
-    """Refund a completed payment in full. Call inside the caller's transaction."""
+    """Refund a completed payment in full. Call inside the caller's transaction.
+
+    The Stripe call can succeed and the caller's transaction still roll back afterwards,
+    leaving the payment marked as completed. The idempotency key makes retrying safe:
+    Stripe returns the original refund instead of refunding twice.
+    """
     try:
-        stripe.Refund.create(api_key=_api_key(), payment_intent=payment.stripe_payment_intent_id)
+        stripe.Refund.create(
+            api_key=_api_key(),
+            payment_intent=payment.stripe_payment_intent_id,
+            idempotency_key=f"keyhouse-refund-payment-{payment.pk}",
+        )
     except stripe.StripeError as exc:
         logger.exception("Stripe refund failed for payment %s", payment.pk)
         raise PaymentProviderError() from exc
