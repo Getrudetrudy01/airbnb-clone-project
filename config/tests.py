@@ -18,6 +18,16 @@ def test_health_reports_database_down(api_client):
 
 
 @pytest.mark.django_db
+def test_liveness_check_does_not_touch_the_database(api_client, django_assert_num_queries):
+    # Uptime pingers hit this every few minutes; it must let a scale-to-zero database sleep.
+    with django_assert_num_queries(0):
+        with mock.patch("config.views.connection.ensure_connection", side_effect=OperationalError("down")):
+            response = api_client.get("/api/health/live/")
+    assert response.status_code == 200
+    assert response.data == {"status": "ok"}
+
+
+@pytest.mark.django_db
 def test_openapi_schema_generates(api_client):
     response = api_client.get("/api/schema/", {"format": "json"})
     assert response.status_code == 200
@@ -68,6 +78,7 @@ def test_unbuilt_frontend_explains_itself(client, settings, tmp_path):
 @pytest.mark.django_db
 def test_health_check_skips_https_redirect(client, settings):
     settings.SECURE_SSL_REDIRECT = True
-    settings.SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
+    settings.SECURE_REDIRECT_EXEMPT = [r"^api/health/(live/)?$"]
     assert client.get("/api/health/").status_code in (200, 503)
+    assert client.get("/api/health/live/").status_code == 200
     assert client.get("/api/properties/").status_code == 301

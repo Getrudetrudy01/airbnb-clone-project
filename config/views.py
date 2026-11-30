@@ -28,6 +28,22 @@ class HealthView(APIView):
         return Response({"status": "ok"})
 
 
+class LiveView(APIView):
+    """Liveness probe that doesn't touch the database.
+
+    For the hosting platform's continuous health checks and uptime pingers, so they keep
+    the web service awake without also keeping a scale-to-zero database (e.g. Neon) awake.
+    """
+
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = []
+
+    @extend_schema(exclude=True)
+    def get(self, request):
+        return Response({"status": "ok"})
+
+
 def spa(request):
     """Serve the React app's index.html for any page route (/trips, /stays/3, ...).
 
