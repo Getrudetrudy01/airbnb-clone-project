@@ -1,52 +1,90 @@
-# Deploying to Render
+# Deploying to Render (with a Neon database)
 
-Render runs one **web service** (Django serving the API, the admin and the built React app on the same domain) and a **PostgreSQL** database. Both are described in [`render.yaml`](../render.yaml), so Render can create them together.
+Render runs one **web service**: Django serving the API, the admin and the built React app on the same domain. The **PostgreSQL** database lives on [Neon](https://neon.com), because Render's free databases expire 30 days after they're created and are deleted two weeks later. Neon's free plan doesn't expire.
 
 ```
- browser ──▶ keyhouse  (web service, Docker, free plan)
+ browser ──▶ keyhouse  (Render web service, Docker, free plan)
               ├─ /          React app
               ├─ /api/...   Django REST API ──────▶ Stripe
               └─ /admin/    Django admin
                     │
                     ▼
-             keyhouse-db  (PostgreSQL, free plan)
+             Neon PostgreSQL  (free plan, sleeps when idle)
+
+ cron-job.org ──▶ /api/health/live/ every 10 minutes, so Render never puts the service to sleep
 ```
 
-Every time the service starts, [`scripts/start.sh`](../scripts/start.sh) runs migrations, creates the admin account if it doesn't exist yet, optionally loads demo data, then starts Gunicorn. Running it again changes nothing, so restarts are safe.
+The web service is described in [`render.yaml`](../render.yaml). Every time it starts, [`scripts/start.sh`](../scripts/start.sh) runs migrations, creates the admin account if it doesn't exist yet, optionally loads demo data, then starts Gunicorn. Running it again changes nothing, so restarts are safe.
+
+**Already running Keyhouse on Render with Render's own database?** Skip to [Moving an existing service to Neon](#moving-an-existing-service-to-neon).
 
 ## Before you start
 
 - CI is green on `main` (Actions tab on GitHub).
 - A Render account. Signing up with GitHub is easiest, because Render then sees your repositories.
+- A Neon account (free, no card needed).
 - Optional now, needed later: your Stripe **test** secret key (`sk_test_…`).
 
-## 1. Create everything from the Blueprint
+## 1. Create the Neon database
+
+1. In Neon: **New project**. Name it `keyhouse`, choose the newest Postgres version, and pick the region closest to your Render service. Render's default region is Oregon, so choose **AWS US West 2 (Oregon)**.
+2. On the project dashboard, click **Connect**. Leave **Connection pooling** switched **off** and copy the connection string. It looks like:
+
+   ```
+   postgresql://neondb_owner:…@ep-something-123456.us-west-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+   ```
+
+   Use the direct string, the one whose host doesn't contain `-pooler`. The pooled one runs PgBouncer in transaction mode, which needs extra Django settings Keyhouse doesn't use.
+
+Keep this string private: it contains the database password.
+
+## 2. Create the web service from the Blueprint
 
 1. In Render: **New → Blueprint**.
-2. Connect **Getrudetrudy01/airbnb-clone-project** and pick the `main` branch. Render reads `render.yaml` and lists two resources: `keyhouse` (web service) and `keyhouse-db` (PostgreSQL).
+2. Connect **Getrudetrudy01/airbnb-clone-project** and pick the `main` branch. Render reads `render.yaml` and lists one resource: `keyhouse` (web service).
 3. Render asks for the variables marked as secrets:
 
    | Variable | What to enter |
    |---|---|
+   | `DATABASE_URL` | The Neon connection string from step 1 |
    | `DJANGO_SUPERUSER_EMAIL` | The email you'll use to log in to `/admin/` |
    | `DJANGO_SUPERUSER_PASSWORD` | A strong password for that account |
    | `STRIPE_SECRET_KEY` | Your `sk_test_…` key, or leave empty for now |
-   | `STRIPE_WEBHOOK_SECRET` | Leave empty. You'll get it in step 4. |
+   | `STRIPE_WEBHOOK_SECRET` | Leave empty. You'll get it in step 6. |
 
    `SECRET_KEY` isn't in this list: Render generates a random one for you.
 4. Click **Apply**. The first build takes about 5–10 minutes, because it builds the React app and then the Python image. Follow it in the service's **Logs** tab.
 
-**Check it worked:** open `https://<service-name>.onrender.com/api/health/`. It should show `{"status":"ok"}`. Then open the home page and log in at `/admin/` with the account from step 3.
+**Check it worked:** open `https://<service-name>.onrender.com/api/health/`. It should show `{"status":"ok"}`, which means Django reached Neon. Then open the home page and log in at `/admin/` with the account from step 3.
 
 > If Render added a suffix to the name (e.g. `keyhouse-ab12`), use the URL shown at the top of the service page.
 
-## 2. Optional: demo data
+## 3. Optional: demo data
 
 For a portfolio or demo site: service → **Environment** → set `SEED_DEMO` to `True` → **Save, rebuild and deploy**. The next start creates 12 listings, demo hosts and guests (password `Keyhouse-demo-2026`). Set it back to `False` afterwards. It won't create duplicates either way.
 
 Don't do this on a site with real users.
 
-## 3. Keep uploaded photos
+## 4. Keep it awake (no cold starts)
+
+Render's free plan puts a service to sleep after 15 minutes without visitors, and the next visit then takes about a minute. A free uptime pinger prevents that:
+
+1. Sign up at [cron-job.org](https://cron-job.org) (free).
+2. **Create cronjob**:
+   - **URL:** `https://<service-name>.onrender.com/api/health/live/`
+   - **Schedule:** every 10 minutes
+   - Optional: turn on failure notifications, so you hear when the site is down.
+3. Save, then use **Test run**. It should succeed with status 200.
+
+Why this URL and these settings:
+
+- `/api/health/live/` answers without touching the database. Neon's free plan includes 100 compute hours a month and pauses the database after 5 minutes of inactivity. If the pinger hit `/api/health/`, which does check the database, Neon would never pause and would run out of hours mid-month.
+- `CONN_MAX_AGE=0` (set in `render.yaml`) closes the database connection after each request, for the same reason.
+- Render's free plan includes 750 instance hours a month. One service kept awake all month uses about 744, so this fits, but it leaves no free hours for a second free service on the same account.
+
+When Neon has paused, the first request that needs the database waits about half a second while it wakes. Visitors won't notice.
+
+## 5. Keep uploaded photos
 
 Free Render services have no permanent disk, so photos uploaded by hosts disappear whenever the service restarts or redeploys. Store them in a bucket instead. Cloudflare R2 has a free tier:
 
@@ -64,38 +102,63 @@ Free Render services have no permanent disk, so photos uploaded by hosts disappe
    | `AWS_S3_REGION_NAME` | `auto` |
    | `AWS_S3_CUSTOM_DOMAIN` | the bucket's public host, e.g. `pub-xxxx.r2.dev` (only if you did step 3) |
 
-## 4. Payments (Stripe test mode)
+## 6. Payments (Stripe test mode)
 
 1. Stripe dashboard (test mode) → **Developers → Webhooks → Add endpoint**.
 2. Endpoint URL: `https://<your-service>.onrender.com/api/payments/webhook/`
 3. Events: `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`.
 4. Copy the signing secret (`whsec_…`) into `STRIPE_WEBHOOK_SECRET` on Render. Also set `STRIPE_SECRET_KEY` if you skipped it earlier.
 
-## 5. Recommended settings
+## 7. Recommended settings
 
 - **Deploy only after CI passes:** service → **Settings → Build & Deploy → Auto-Deploy** → *After CI Checks Pass*. A failing test then never reaches the live site.
 - **HSTS:** once HTTPS works, set `SECURE_HSTS_SECONDS` to `31536000`.
 
-## 6. Smoke test
+## 8. Smoke test
 
-- [ ] `/api/health/` returns `{"status":"ok"}`
-- [ ] The home page lists stays (see step 2 if it's empty)
+- [ ] `/api/health/` returns `{"status":"ok"}` (the database is reachable)
+- [ ] `/api/health/live/` returns `{"status":"ok"}`
+- [ ] The home page lists stays (see step 3 if it's empty)
 - [ ] Sign up, log in, and open `/trips` directly in a new tab
 - [ ] Book a stay and pay with `4242 4242 4242 4242`, any future date, any CVC
 - [ ] The trip turns **Confirmed** within a few seconds
 - [ ] As a host, upload a photo, then **Manual Deploy → Restart service**, and check the photo is still there
 - [ ] `/admin/` works
+- [ ] An hour later, the home page still loads instantly (the pinger is working)
 
-## What the free plan means
+## Moving an existing service to Neon
+
+For a Keyhouse service that was created from the older Blueprint, with a Render database (`keyhouse-db`).
+
+1. **Create the Neon database** as in [step 1](#1-create-the-neon-database). Pick the Neon region closest to your service's region, shown on the service's **Settings** page.
+2. **Optional: copy your existing data.** Skip this for a demo site, because step 5 below recreates the demo data. You can only copy data while Render still has the database: it's deleted 14 days after it expires. On your computer, with PostgreSQL's client tools installed:
+
+   ```bash
+   # Render: keyhouse-db → Connect → External Database URL
+   pg_dump --no-owner --no-acl "<Render external URL>" > keyhouse.sql
+   psql "<Neon connection string>" < keyhouse.sql
+   ```
+
+3. **Point the service at Neon:** Render → `keyhouse` → **Environment**:
+   - Edit `DATABASE_URL` and paste the Neon connection string. If the variable is linked to `keyhouse-db`, remove the link first, then add it back as a plain value.
+   - Add `CONN_MAX_AGE` = `0`.
+   - Click **Save, rebuild and deploy**.
+4. **Update the health check:** **Settings → Health Check Path** → `/api/health/live/`. This also happens automatically the next time the Blueprint syncs from `render.yaml`.
+5. **For a demo site:** set `SEED_DEMO` to `True` and redeploy, as in [step 3](#3-optional-demo-data). Then set it back to `False`.
+6. **Check** `/api/health/` returns `{"status":"ok"}` and the home page lists stays.
+7. **Set up the pinger** ([step 4](#4-keep-it-awake-no-cold-starts)).
+8. **Delete `keyhouse-db`** in Render once everything works. Removing a database from `render.yaml` doesn't delete it from Render.
+
+## What the free plans mean
 
 | Limit | Effect on Keyhouse |
 |---|---|
-| The service sleeps after about 15 minutes without visitors | The first visit afterwards takes up to a minute while it wakes. Fine for a demo, not for real users. |
-| The free database has a time limit (see Render's pricing page) | Upgrade the database, or export your data before it expires. |
+| Render puts the service to sleep after 15 minutes without visitors | Prevented by the pinger (step 4). Without it, the first visit afterwards takes up to a minute. |
+| Render: 750 instance hours a month | Enough to keep one service awake all month, not two. |
+| Neon: 100 compute hours a month, 1 GB storage | Plenty for a demo, as long as the database can pause when idle (step 4 explains how). |
+| Neon pauses the database after 5 minutes idle | The next request waits about half a second. |
 | No cron jobs | Not needed. Unpaid reservations stop holding dates after `BOOKING_PAYMENT_WINDOW_MINUTES` (60) by themselves. The `expire_unpaid_bookings` command only tidies their stored status; on a paid plan you can add it as a Render Cron Job (`python manage.py expire_unpaid_bookings`, every 15 minutes). |
-| No permanent disk | Use a bucket for photos (step 3). |
-
-Upgrading the web service to a paid instance type removes the sleep.
+| No permanent disk on Render | Use a bucket for photos (step 5). |
 
 ## Using your own domain
 
@@ -107,18 +170,22 @@ Service → **Settings → Custom Domains** → add it and follow the DNS instru
 | `CSRF_TRUSTED_ORIGINS` | `https://keyhouse.example.com` |
 | `FRONTEND_URL` | `https://keyhouse.example.com` |
 
-Update the Stripe webhook URL to the new domain as well.
+Update the Stripe webhook URL and the cron-job.org URL to the new domain as well.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
 | Deploy fails with `no such file or directory: scripts/start.sh` | The Blueprint is pointing at an old branch. Use `main`. |
-| Health check keeps failing | Read the **Logs** tab. A crash during `migrate` usually means `DATABASE_URL` isn't linked: check the database exists and the variable comes from it. |
+| Deploy fails during `migrate` | `DATABASE_URL` is missing or wrong. Paste Neon's connection string again, including `?sslmode=require`. |
+| `/api/health/` returns 503 but `/api/health/live/` works | Django is running but can't reach Neon. Check `DATABASE_URL`, and that the Neon project hasn't been deleted. |
+| Errors mentioning `prepared statement` or `cursor does not exist` | The pooled (`-pooler`) connection string is in use. Switch to the direct one. |
+| Neon says the compute-hours limit was reached | Something is keeping the database awake: check `CONN_MAX_AGE` is `0` and the pinger uses `/api/health/live/`. |
+| The site is slow on the first visit again | The pinger stopped. Check its history on cron-job.org. |
 | `Bad Request (400)` | A custom domain that's missing from `ALLOWED_HOSTS`. |
 | `CSRF verification failed` on `/admin/` | Add the site's `https://` origin to `CSRF_TRUSTED_ORIGINS`. |
 | Can't log in to `/admin/` | `DJANGO_SUPERUSER_*` were empty on the first start. Set them and restart. The account is only created if it doesn't exist. |
 | Payments say "isn't set up on this server yet" | `STRIPE_SECRET_KEY` is missing. |
 | Trips stay "Awaiting payment" after paying | The Stripe webhook URL or `STRIPE_WEBHOOK_SECRET` is wrong. Stripe's webhook page shows failed deliveries. |
-| Photos vanish after a while | No bucket configured (step 3). |
+| Photos vanish after a while | No bucket configured (step 5). |
 | Out-of-memory restarts | Lower `WEB_CONCURRENCY` to `1`. |

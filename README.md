@@ -1,12 +1,10 @@
 # Keyhouse: a full-stack Airbnb-style booking app
 
-Search places to stay, book dates on an availability calendar, pay with Stripe, and review your stay. Hosts list homes, upload photos and manage bookings. Built with **Django REST Framework** and **React + TypeScript**, tested on MySQL and PostgreSQL, and deployed on Render.
+Search places to stay, book dates on an availability calendar, pay with Stripe, and review your stay. Hosts list homes, upload photos and manage bookings. Built with **Django REST Framework** and **React + TypeScript**, tested on MySQL and PostgreSQL, and deployed on Render with a Neon PostgreSQL database.
 
 **[Live demo → keyhouse.onrender.com](https://keyhouse.onrender.com)**
 
 On the login page, choose **Explore as a guest** or **Explore as a host** to look around without signing up. To try paying, use Stripe's test card `4242 4242 4242 4242` with any future date and any CVC.
-
-> The demo runs on a free plan that sleeps when nobody is using it, so the first visit can take up to a minute to load.
 
 ![Keyhouse home page: a large "Book a place to stay" heading, a search bar, an amber hotel key tag that mirrors the search, and a grid of stays](docs/screenshots/home.png)
 
@@ -40,9 +38,9 @@ On the login page, choose **Explore as a guest** or **Explore as a host** to loo
 |---|---|
 | Backend | Python 3.13, Django 5.2, Django REST Framework, SimpleJWT, django-filter, drf-spectacular (OpenAPI) |
 | Frontend | React 19, TypeScript, React Router, TanStack Query, Vite; plain CSS with design tokens |
-| Data | PostgreSQL (production) or MySQL; SQLite for quick local development |
+| Data | PostgreSQL (production, on Neon) or MySQL; SQLite for quick local development |
 | Payments | Stripe Checkout and webhooks |
-| Infrastructure | Docker, Gunicorn, WhiteNoise, GitHub Actions, Render (Railway also supported) |
+| Infrastructure | Docker, Gunicorn, WhiteNoise, GitHub Actions, Render + Neon (Railway also supported) |
 
 ## How it fits together
 
@@ -91,7 +89,7 @@ pytest --cov=apps        # backend tests with a coverage report
 ## Documentation
 
 - [API reference](docs/api.md): endpoints, filters, booking rules, and testing payments locally. Interactive docs are at `/api/docs/`.
-- [Deploying to Render](docs/deploy-render.md) (the live demo) and [deploying to Railway](docs/deploy-railway.md)
+- [Deploying to Render with Neon](docs/deploy-render.md) (the live demo) and [deploying to Railway](docs/deploy-railway.md)
 - [Original project plan](docs/project-plan.md): the design document written before any code, covering goals, roles, database design and security plans
 
 ## Project structure
@@ -103,5 +101,5 @@ frontend/        React + TypeScript app
 docs/            Guides, API reference, screenshots, original plan
 scripts/         Container start script (migrate, create admin, seed, Gunicorn)
 Dockerfile       Builds the frontend, then the Django image
-render.yaml      Render Blueprint (web service + PostgreSQL)
+render.yaml      Render Blueprint (web service; database on Neon)
 ```
