@@ -15,7 +15,17 @@ const SORTS = [
   { value: "-average_rating", label: "Highest rated" },
 ];
 
-const FILTER_KEYS = ["city", "check_in", "check_out", "guests", "ordering"] as const;
+const MAX_PRICES = [
+  { value: "", label: "Any price" },
+  { value: "100", label: "Up to $100" },
+  { value: "150", label: "Up to $150" },
+  { value: "200", label: "Up to $200" },
+  { value: "300", label: "Up to $300" },
+];
+
+const FILTER_KEYS = ["city", "check_in", "check_out", "guests", "max_price", "ordering"] as const;
+// Fields of the search form. Sort and price apply straight away, so they aren't part of the draft.
+const SEARCH_KEYS = ["city", "check_in", "check_out", "guests"] as const;
 
 function readFilters(params: URLSearchParams): ListingFilters {
   const filters: ListingFilters = {};
@@ -26,18 +36,32 @@ function readFilters(params: URLSearchParams): ListingFilters {
   return filters;
 }
 
+function draftFrom(filters: ListingFilters) {
+  return {
+    city: filters.city ?? "",
+    check_in: filters.check_in ?? "",
+    check_out: filters.check_out ?? "",
+    guests: filters.guests ?? "",
+  };
+}
+
 export function HomePage() {
   const [params, setParams] = useSearchParams();
   const filters = readFilters(params);
 
   // The form is a draft until submitted; the tag mirrors the draft live.
-  const [draft, setDraft] = useState({
-    city: filters.city ?? "",
-    check_in: filters.check_in ?? "",
-    check_out: filters.check_out ?? "",
-    guests: filters.guests ?? "",
-  });
+  const [draft, setDraft] = useState(() => draftFrom(filters));
   const [formError, setFormError] = useState<string>();
+
+  // When the search in the URL changes some other way (Back/Forward, "Clear search"),
+  // show that search in the form instead of a stale draft.
+  const searchKey = SEARCH_KEYS.map((key) => filters[key] ?? "").join("|");
+  const [draftSearchKey, setDraftSearchKey] = useState(searchKey);
+  if (searchKey !== draftSearchKey) {
+    setDraftSearchKey(searchKey);
+    setDraft(draftFrom(filters));
+    setFormError(undefined);
+  }
 
   const listings = useListings(filters);
   const results = listings.data?.pages.flatMap((page) => page.results) ?? [];
@@ -68,24 +92,26 @@ export function HomePage() {
     }
     const next = new URLSearchParams();
     for (const [key, value] of Object.entries(draft)) if (value.trim()) next.set(key, value.trim());
+    if (filters.max_price) next.set("max_price", filters.max_price);
     if (filters.ordering) next.set("ordering", filters.ordering);
     setParams(next);
     document.getElementById("results")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const setOrdering = (ordering: string) => {
+  /** Sort and price apply straight away, keeping the rest of the search. */
+  const setParam = (key: "ordering" | "max_price", value: string) => {
     const next = new URLSearchParams(params);
-    if (ordering) next.set("ordering", ordering);
-    else next.delete("ordering");
+    if (value) next.set(key, value);
+    else next.delete(key);
     setParams(next, { replace: true });
   };
 
   const clearSearch = () => {
-    setDraft({ city: "", check_in: "", check_out: "", guests: "" });
+    setDraft(draftFrom({}));
     setParams(new URLSearchParams());
   };
 
-  const hasSearch = Boolean(filters.city || filters.check_in || filters.guests);
+  const hasSearch = Boolean(filters.city || filters.check_in || filters.guests || filters.max_price);
   // Carry dates and guests into the listing page so the booking panel starts filled in.
   const carry = new URLSearchParams();
   for (const key of ["check_in", "check_out", "guests"] as const) if (filters[key]) carry.set(key, filters[key]!);
@@ -202,8 +228,18 @@ export function HomePage() {
               </button>
             )}
             <label className="sort">
+              <span>Price</span>
+              <select value={filters.max_price ?? ""} onChange={(e) => setParam("max_price", e.target.value)}>
+                {MAX_PRICES.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="sort">
               <span>Sort</span>
-              <select value={filters.ordering ?? ""} onChange={(e) => setOrdering(e.target.value)}>
+              <select value={filters.ordering ?? ""} onChange={(e) => setParam("ordering", e.target.value)}>
                 {SORTS.map((s) => (
                   <option key={s.value} value={s.value}>
                     {s.label}

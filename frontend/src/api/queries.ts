@@ -8,8 +8,29 @@ export interface ListingFilters {
   check_in?: string;
   check_out?: string;
   guests?: string;
+  max_price?: string;
   ordering?: string;
   host?: number;
+}
+
+/** Safety limit: lists the app shows in full are small, but never loop forever. */
+const MAX_PAGES = 50;
+
+/**
+ * Every page of a paginated endpoint, for lists the page shows in full (trips, a host's
+ * listings). The API returns 20 items per page, so reading only the first page would
+ * silently drop the rest.
+ */
+async function fetchAllPages<T>(path: string, params?: Record<string, string | number | undefined>): Promise<Page<T>> {
+  const first = await api<Page<T>>(path, { params });
+  const results = [...first.results];
+  let next = first.next;
+  for (let page = 2; next && page <= MAX_PAGES; page++) {
+    const more = await api<Page<T>>(next);
+    results.push(...more.results);
+    next = more.next;
+  }
+  return { ...first, next: null, results };
 }
 
 export function useListings(filters: ListingFilters) {
@@ -26,7 +47,7 @@ export function useListings(filters: ListingFilters) {
 export function useHostListings(hostId: number | undefined) {
   return useQuery({
     queryKey: ["listings", "host", hostId],
-    queryFn: () => api<Page<Listing>>("/api/properties/", { params: { host: hostId } }),
+    queryFn: () => fetchAllPages<Listing>("/api/properties/", { host: hostId }),
     enabled: hostId !== undefined,
   });
 }
@@ -49,7 +70,7 @@ export function useBookedDates(id: number) {
 export function useReviews(params: { property?: number; author?: number }, enabled = true) {
   return useQuery({
     queryKey: ["reviews", params],
-    queryFn: () => api<Page<Review>>("/api/reviews/", { params }),
+    queryFn: () => fetchAllPages<Review>("/api/reviews/", params),
     enabled,
   });
 }
@@ -66,7 +87,7 @@ export function useDemoAvailable() {
 export function useBookings(enabled = true) {
   return useQuery({
     queryKey: ["bookings"],
-    queryFn: () => api<Page<Booking>>("/api/bookings/"),
+    queryFn: () => fetchAllPages<Booking>("/api/bookings/"),
     enabled,
   });
 }

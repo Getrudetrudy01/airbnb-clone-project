@@ -4,6 +4,7 @@ from unittest import mock
 
 import pytest
 import stripe
+from django.db import DatabaseError
 from django.utils import timezone
 
 from apps.bookings.models import Booking
@@ -42,6 +43,15 @@ def stripe_create():
 def stripe_refund():
     with mock.patch("stripe.Refund.create") as refund:
         yield refund
+
+
+def assert_refunded_once(stripe_refund):
+    payment = Payment.objects.get()
+    stripe_refund.assert_called_once_with(
+        api_key="sk_test_dummy",
+        payment_intent="pi_test_123",
+        idempotency_key=f"keyhouse-refund-payment-{payment.pk}",
+    )
 
 
 def send_webhook(client, event_type, session):
@@ -202,7 +212,7 @@ def test_payment_after_cancellation_is_refunded(api_client, booking, pending_pay
 
     send_webhook(api_client, "checkout.session.completed", paid_session(booking))
 
-    stripe_refund.assert_called_once_with(api_key="sk_test_dummy", payment_intent="pi_test_123")
+    assert_refunded_once(stripe_refund)
     pending_payment.refresh_from_db()
     booking.refresh_from_db()
     assert pending_payment.status == Payment.Status.REFUNDED
@@ -223,7 +233,32 @@ def test_cancelling_paid_booking_refunds(api_client, guest, booking, stripe_refu
     )
     api_client.force_authenticate(guest)
     assert api_client.post(f"/api/bookings/{booking.pk}/cancel/").status_code == 200
-    stripe_refund.assert_called_once_with(api_key="sk_test_dummy", payment_intent="pi_test_123")
+    assert_refunded_once(stripe_refund)
+    assert Payment.objects.get().status == Payment.Status.REFUNDED
+
+
+@pytest.mark.django_db
+def test_retrying_after_a_failed_save_reuses_the_same_refund(api_client, guest, booking, stripe_refund):
+    # Stripe refunds the payment, then saving the result fails and the transaction rolls back.
+    # The guest retries: Stripe must get the same idempotency key, so the money moves once.
+    Payment.objects.create(
+        booking=booking,
+        amount="199.98",
+        currency="usd",
+        status=Payment.Status.COMPLETED,
+        stripe_payment_intent_id="pi_test_123",
+    )
+    api_client.force_authenticate(guest)
+    with mock.patch.object(Payment, "save", side_effect=DatabaseError("connection lost")):
+        with pytest.raises(DatabaseError):
+            api_client.post(f"/api/bookings/{booking.pk}/cancel/")
+    booking.refresh_from_db()
+    assert booking.status == Booking.Status.PENDING
+
+    assert api_client.post(f"/api/bookings/{booking.pk}/cancel/").status_code == 200
+    first, retry = stripe_refund.call_args_list
+    assert first == retry
+    assert first.kwargs["idempotency_key"] == f"keyhouse-refund-payment-{Payment.objects.get().pk}"
     assert Payment.objects.get().status == Payment.Status.REFUNDED
 
 
@@ -300,7 +335,7 @@ def test_late_payment_is_refunded_when_dates_were_rebooked(
 
     send_webhook(api_client, "checkout.session.completed", paid_session(booking))
 
-    stripe_refund.assert_called_once_with(api_key="sk_test_dummy", payment_intent="pi_test_123")
+    assert_refunded_once(stripe_refund)
     booking.refresh_from_db()
     pending_payment.refresh_from_db()
     assert booking.status == Booking.Status.CANCELLED
