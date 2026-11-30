@@ -47,6 +47,20 @@ def guest(make_user):
 
 
 @pytest.fixture
+def demo_guest(make_user):
+    from apps.users.demo import DEMO_LOGINS
+
+    return make_user(role="guest", email=DEMO_LOGINS["guest"], first_name="Sam")
+
+
+@pytest.fixture
+def demo_host(make_user):
+    from apps.users.demo import DEMO_LOGINS
+
+    return make_user(role="host", email=DEMO_LOGINS["host"], first_name="Amara")
+
+
+@pytest.fixture
 def make_property(host):
     from apps.properties.models import Property
 

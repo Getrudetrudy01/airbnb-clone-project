@@ -159,3 +159,23 @@ def test_listing_without_reviews(api_client, listing):
     data = api_client.get(f"/api/properties/{listing.pk}/").data
     assert data["average_rating"] is None
     assert data["review_count"] == 0
+
+
+# --- Shared demo accounts ----------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_demo_guest_cannot_write_edit_or_delete_reviews(api_client, demo_guest, make_booking):
+    stay = make_booking(guest=demo_guest)
+    reviewed_stay = make_booking(guest=demo_guest, check_in=-20, check_out=-15)
+    existing = Review.objects.create(
+        booking=reviewed_stay, property=reviewed_stay.property, author=demo_guest, rating=5, comment="Lovely."
+    )
+    api_client.force_authenticate(demo_guest)
+
+    assert review(api_client, stay).status_code == 403
+    assert api_client.patch(f"{LIST_URL}{existing.pk}/", {"comment": "Defaced"}, format="json").status_code == 403
+    assert api_client.delete(f"{LIST_URL}{existing.pk}/").status_code == 403
+    existing.refresh_from_db()
+    assert existing.comment == "Lovely."
+    assert api_client.get(LIST_URL).status_code == 200

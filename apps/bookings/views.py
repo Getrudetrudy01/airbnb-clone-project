@@ -1,4 +1,3 @@
-from django.db.models import Q
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import mixins, permissions, viewsets
 from rest_framework.decorators import action
@@ -28,8 +27,7 @@ class BookingViewSet(
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):  # API schema generation has no real user.
             return Booking.objects.none()
-        user = self.request.user
-        return Booking.objects.select_related("property", "guest").filter(Q(guest=user) | Q(property__host=user))
+        return Booking.objects.visible_to(self.request.user).select_related("property", "guest")
 
     @action(detail=True, methods=["post"])
     def confirm(self, request, pk=None):

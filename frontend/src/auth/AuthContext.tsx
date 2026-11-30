@@ -1,10 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { api, getTokens, handleSessionExpired, setTokens } from "../api/client";
+import { ApiError, api, getTokens, handleSessionExpired, setTokens } from "../api/client";
 import type { Role, User } from "../api/types";
 
 type Status = "loading" | "signed-out" | "signed-in";
+
+const RESTORE_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 15_000, 30_000];
 
 interface RegisterInput {
   email: string;
@@ -46,7 +48,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     handleSessionExpired(logOut);
-    if (getTokens()) loadMe().catch(logOut);
+    if (!getTokens()) return;
+
+    // Only a rejected session signs people out. Any other failure usually means the server
+    // is waking up (the free hosting plan sleeps when idle), so keep trying for about a minute.
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = (retry: number) => {
+      loadMe().catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof ApiError && error.status === 401) {
+          logOut();
+        } else if (retry < RESTORE_RETRY_DELAYS_MS.length) {
+          timer = setTimeout(() => attempt(retry + 1), RESTORE_RETRY_DELAYS_MS[retry]);
+        } else {
+          // Give up for now but keep the tokens, so reloading later restores the session.
+          setStatus("signed-out");
+        }
+      });
+    };
+    attempt(0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [loadMe, logOut]);
 
   const logIn = useCallback(

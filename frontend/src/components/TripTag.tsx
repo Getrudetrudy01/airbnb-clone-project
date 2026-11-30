@@ -12,7 +12,7 @@ const STATUS_LABEL: Record<Booking["status"], string> = {
 
 interface TripTagProps {
   booking: Booking;
-  /** Shown above the dates, e.g. the guest's email on the host's view. */
+  /** Shown above the dates, e.g. the guest's name on the host's view. */
   eyebrow?: string;
   children?: ReactNode;
 }

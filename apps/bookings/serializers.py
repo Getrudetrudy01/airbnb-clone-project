@@ -2,6 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from apps.properties.models import Property
+from apps.users.serializers import PublicUserSerializer
 
 from . import services
 from .models import Booking
@@ -12,7 +13,8 @@ MAX_NIGHTS = 90
 class BookingSerializer(serializers.ModelSerializer):
     property = serializers.PrimaryKeyRelatedField(queryset=Property.objects.all())
     property_title = serializers.CharField(source="property.title", read_only=True)
-    guest = serializers.StringRelatedField(read_only=True)
+    # Name only, never the email: hosts (including the public demo host) see this.
+    guest = PublicUserSerializer(read_only=True)
     nights = serializers.IntegerField(read_only=True)
 
     class Meta:

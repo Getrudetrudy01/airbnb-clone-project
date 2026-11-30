@@ -5,6 +5,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.payments import services as payment_services
 from apps.payments.models import Payment
 from apps.properties.models import Property
+from apps.users.demo import DEMO_LISTINGS_ONLY_MESSAGE, is_demo_email
 
 from .models import Booking, payment_cutoff
 
@@ -52,6 +53,9 @@ def create_booking(*, guest, property_id, check_in, check_out, guests):
     """
     listing = Property.objects.select_for_update().get(pk=property_id)
 
+    # A shared demo guest must not land booking requests on a real host's listing.
+    if guest.is_demo and not is_demo_email(listing.host.email):
+        raise PermissionDenied(DEMO_LISTINGS_ONLY_MESSAGE)
     if listing.host_id == guest.id:
         raise ValidationError({"property": "You cannot book your own property."})
     if guests > listing.max_guests:
