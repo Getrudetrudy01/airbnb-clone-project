@@ -51,8 +51,8 @@ export interface Booking {
   id: number;
   property: number;
   property_title: string;
-  /** The guest's email; only ever visible to the guest and the host. */
-  guest: string;
+  /** Public name only: hosts, including the shared demo host, never see the guest's email. */
+  guest: PublicUser;
   check_in: string;
   check_out: string;
   nights: number;

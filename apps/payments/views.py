@@ -2,11 +2,12 @@ import logging
 
 import stripe
 from django.conf import settings
-from django.db.models import Q
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from apps.bookings.models import Booking
 
 from . import services
 from .models import Payment
@@ -24,8 +25,8 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):  # API schema generation has no real user.
             return Payment.objects.none()
-        user = self.request.user
-        return Payment.objects.filter(Q(booking__guest=user) | Q(booking__property__host=user))
+        bookings = Booking.objects.visible_to(self.request.user)
+        return Payment.objects.filter(booking__in=bookings)
 
 
 class CheckoutView(APIView):

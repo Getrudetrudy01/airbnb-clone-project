@@ -1,13 +1,14 @@
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from rest_framework import generics, permissions, serializers
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from .demo import DEMO_LOGINS, DEMO_READ_ONLY_MESSAGE
+from .demo import DEMO_LOGINS
+from .permissions import DemoReadOnly
 from .serializers import RegisterSerializer, UserSerializer
 
 User = get_user_model()
@@ -32,16 +33,11 @@ class MeView(generics.RetrieveUpdateAPIView):
     """View or update the logged-in user's profile."""
 
     serializer_class = UserSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, DemoReadOnly]
     http_method_names = ["get", "patch", "head", "options"]
 
     def get_object(self):
         return self.request.user
-
-    def perform_update(self, serializer):
-        if self.request.user.is_demo:
-            raise PermissionDenied(DEMO_READ_ONLY_MESSAGE)
-        serializer.save()
 
 
 class DemoLoginSerializer(serializers.Serializer):

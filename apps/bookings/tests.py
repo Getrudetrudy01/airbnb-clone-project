@@ -310,3 +310,65 @@ def test_availability_search_ignores_expired_reservations(api_client, guest, lis
     make_aged_booking(guest, listing, minutes_old=90)
     params = {"check_in": days_from_now(10), "check_out": days_from_now(12)}
     assert api_client.get("/api/properties/", params).data["count"] == 1
+
+
+# --- Privacy and shared demo accounts ----------------------------------------
+
+
+@pytest.mark.django_db
+def test_host_sees_guest_name_not_email(api_client, make_user, listing):
+    guest = make_user(first_name="Jane", last_name="Doe")
+    api_client.force_authenticate(guest)
+    book(api_client, listing, days_from_now(5), days_from_now(7))
+
+    api_client.force_authenticate(listing.host)
+    booking = api_client.get(LIST_URL).data["results"][0]
+    assert booking["guest"] == {"id": guest.id, "name": "Jane D."}
+    assert guest.email not in str(booking)
+
+
+@pytest.mark.django_db
+def test_demo_host_only_sees_bookings_from_demo_guests(api_client, make_property, demo_host, demo_guest, guest):
+    demo_listing = make_property(host=demo_host)
+    api_client.force_authenticate(guest)
+    real_id = book(api_client, demo_listing, days_from_now(5), days_from_now(7)).data["id"]
+    api_client.force_authenticate(demo_guest)
+    demo_id = book(api_client, demo_listing, days_from_now(10), days_from_now(12)).data["id"]
+
+    api_client.force_authenticate(demo_host)
+    assert [b["id"] for b in api_client.get(LIST_URL).data["results"]] == [demo_id]
+    # It can't open, confirm or cancel the real guest's booking either.
+    assert api_client.get(f"{LIST_URL}{real_id}/").status_code == 404
+    assert api_client.post(f"{LIST_URL}{real_id}/confirm/").status_code == 404
+    assert api_client.post(f"{LIST_URL}{real_id}/cancel/").status_code == 404
+    assert Booking.objects.get(pk=real_id).status == Booking.Status.PENDING
+    # Bookings between demo accounts still work, so the demo shows the whole flow.
+    assert api_client.post(f"{LIST_URL}{demo_id}/confirm/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_demo_host_does_not_see_real_guests_payments(api_client, make_property, demo_host, guest):
+    from apps.payments.models import Payment
+
+    booking = Booking.objects.create(
+        guest=guest,
+        property=make_property(host=demo_host),
+        check_in=days_from_now(5),
+        check_out=days_from_now(7),
+        total_price="200.00",
+    )
+    Payment.objects.create(booking=booking, amount="200.00", currency="usd")
+    api_client.force_authenticate(demo_host)
+    assert api_client.get("/api/payments/").data["count"] == 0
+
+
+@pytest.mark.django_db
+def test_demo_guest_can_only_book_demo_listings(api_client, make_property, demo_host, demo_guest, listing):
+    api_client.force_authenticate(demo_guest)
+    response = book(api_client, listing, days_from_now(5), days_from_now(7))
+    assert response.status_code == 403
+    assert "demo" in response.data["detail"]
+    assert not Booking.objects.exists()
+
+    demo_listing = make_property(host=demo_host)
+    assert book(api_client, demo_listing, days_from_now(5), days_from_now(7)).status_code == 201

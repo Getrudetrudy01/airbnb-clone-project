@@ -31,7 +31,7 @@ export function HostingPage() {
 
   const myListingIds = new Set(listings.data?.results.map((l) => l.id));
   const received = (bookings.data?.results ?? []).filter(
-    (b) => myListingIds.has(b.property) && b.guest !== user.email && b.status !== "cancelled" && b.check_out >= today(),
+    (b) => myListingIds.has(b.property) && b.guest.id !== user.id && b.status !== "cancelled" && b.check_out >= today(),
   );
   const requests = received.filter((b) => b.status === "pending");
   const upcoming = received.filter((b) => b.status === "confirmed").sort((a, b) => a.check_in.localeCompare(b.check_in));
@@ -49,8 +49,8 @@ export function HostingPage() {
 
       {user.is_demo && (
         <Notice>
-          You're exploring the shared demo host account. You can confirm and decline bookings, but editing listings is
-          turned off so the demo stays the same for everyone. <Link to="/register">Create a host account</Link> to list
+          You're exploring the shared demo host account. You can confirm and decline bookings from the demo guest, but
+          editing listings is turned off so the demo stays the same for everyone. <Link to="/register">Create a host account</Link> to list
           your own place.
         </Notice>
       )}
@@ -69,7 +69,7 @@ export function HostingPage() {
         ) : (
           <div className="trips">
             {requests.map((b) => (
-              <TripTag key={b.id} booking={b} eyebrow={`Guest: ${b.guest}`}>
+              <TripTag key={b.id} booking={b} eyebrow={`Guest: ${b.guest.name}`}>
                 <HostActions booking={b} />
               </TripTag>
             ))}
@@ -86,7 +86,7 @@ export function HostingPage() {
         ) : (
           <div className="trips">
             {upcoming.map((b) => (
-              <TripTag key={b.id} booking={b} eyebrow={`Guest: ${b.guest}`}>
+              <TripTag key={b.id} booking={b} eyebrow={`Guest: ${b.guest.name}`}>
                 <HostActions booking={b} />
               </TripTag>
             ))}

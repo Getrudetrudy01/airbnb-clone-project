@@ -31,7 +31,7 @@ export function TripsPage() {
   const [tab, setTab] = useState<Tab>("upcoming");
 
   // The bookings endpoint also returns bookings on your own listings; trips are the ones you made.
-  const trips = (bookings.data?.results ?? []).filter((b) => b.guest === user?.email);
+  const trips = (bookings.data?.results ?? []).filter((b) => b.guest.id === user?.id);
   const reviewedBookings = new Set(myReviews.data?.results.map((r) => r.booking));
   const visible = trips
     .filter((b) => tabFor(b) === tab)
@@ -96,6 +96,7 @@ export function TripsPage() {
 
 function TripActions({ booking, reviewed }: { booking: Booking; reviewed: boolean }) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const pay = usePayForBooking();
   const [reviewing, setReviewing] = useState(false);
 
@@ -114,6 +115,8 @@ function TripActions({ booking, reviewed }: { booking: Booking; reviewed: boolea
 
   if (tab === "past" && booking.status === "confirmed") {
     if (reviewed) return <p className="muted small">You reviewed this stay. Thanks.</p>;
+    // Reviews are public, so the shared demo account can't post them.
+    if (user?.is_demo) return <p className="muted small">Create your own account to review stays.</p>;
     return reviewing ? (
       <ReviewForm booking={booking} onDone={() => setReviewing(false)} />
     ) : (

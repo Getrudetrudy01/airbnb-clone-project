@@ -24,6 +24,17 @@ class BookingQuerySet(models.QuerySet):
             Q(status=Booking.Status.CONFIRMED) | Q(status=Booking.Status.PENDING, created_at__gte=payment_cutoff())
         )
 
+    def visible_to(self, user):
+        """Bookings the user made as a guest or received as a host.
+
+        Demo accounts are shared and public, so they only see bookings made by demo
+        guests: a real visitor's booking on a demo listing stays private.
+        """
+        from apps.users.demo import demo_email_q
+
+        bookings = self.filter(Q(guest=user) | Q(property__host=user))
+        return bookings.filter(demo_email_q("guest__email")) if user.is_demo else bookings
+
     def overlapping(self, check_in, check_out):
         """Active bookings whose stay overlaps [check_in, check_out).
 
