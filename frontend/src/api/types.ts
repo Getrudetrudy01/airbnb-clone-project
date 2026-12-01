@@ -16,10 +16,22 @@ export interface PublicUser {
   name: string;
 }
 
+export interface PhotoCredit {
+  author: string;
+  license: string;
+  license_url: string;
+  source_url: string;
+}
+
 export interface ListingImage {
   id: number;
+  /** Full size, for the stay page. */
   image: string;
+  /** A smaller copy for listing cards (the same file for photos hosts upload). */
+  thumbnail: string;
   caption: string;
+  /** Set for the openly licensed demo photos, which need attribution. */
+  credit: PhotoCredit | null;
   created_at: string;
 }
 

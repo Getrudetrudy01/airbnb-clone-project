@@ -191,6 +191,101 @@ def test_upload_rejects_non_image(api_client, make_property, media_root):
     assert response.status_code == 400
 
 
+@pytest.mark.django_db
+def test_upload_requires_a_file(api_client, make_property, media_root):
+    # The model allows an empty file (for bundled demo photos); the upload API must not.
+    listing = make_property()
+    api_client.force_authenticate(listing.host)
+    response = api_client.post(f"{detail_url(listing.pk)}images/", {"caption": "No file"}, format="multipart")
+    assert response.status_code == 400
+    assert "image" in response.data
+    assert listing.images.count() == 0
+
+
+@pytest.mark.django_db
+def test_uploaded_photo_uses_the_same_file_for_cards(api_client, make_property, media_root):
+    listing = make_property()
+    api_client.force_authenticate(listing.host)
+    api_client.post(f"{detail_url(listing.pk)}images/", {"image": png_file()}, format="multipart")
+
+    photo = api_client.get(detail_url(listing.pk)).data["images"][0]
+    assert photo["image"].startswith("http://testserver/media/properties/")
+    assert photo["thumbnail"] == photo["image"]
+    assert photo["credit"] is None
+
+
+# --- Demo photos shipped as static files ------------------------------------
+
+
+@pytest.mark.django_db
+def test_demo_photo_serves_static_files_with_credit(api_client, make_property):
+    from apps.properties.demo_photos import DEMO_PHOTOS
+
+    from .models import PropertyImage
+
+    demo = DEMO_PHOTOS["Machiya townhouse near Kamogawa"][0]
+    listing = make_property()
+    PropertyImage.objects.create(property=listing, static_path=demo.static_path, caption=demo.caption)
+
+    photo = api_client.get(detail_url(listing.pk)).data["images"][0]
+    assert photo["image"] == "http://testserver/static/properties/demo/kyoto-machiya-1.jpg"
+    assert photo["thumbnail"] == "http://testserver/static/properties/demo/kyoto-machiya-1.card.jpg"
+    assert photo["caption"] == demo.caption
+    assert photo["credit"] == {
+        "author": demo.author,
+        "license": demo.license,
+        "license_url": demo.license_url,
+        "source_url": demo.source_url,
+    }
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("fields", [{}, {"image": "properties/x.png", "static_path": "properties/demo/x.jpg"}])
+def test_photo_needs_exactly_one_source(make_property, fields):
+    from django.db import IntegrityError
+
+    from .models import PropertyImage
+
+    with pytest.raises(IntegrityError):
+        PropertyImage.objects.create(property=make_property(), **fields)
+
+
+def test_every_demo_photo_file_exists():
+    from pathlib import Path
+
+    from apps.properties.demo_photos import DEMO_PHOTOS
+
+    static_dir = Path(__file__).parent / "static" / "properties" / "demo"
+    for photos in DEMO_PHOTOS.values():
+        for photo in photos:
+            assert (static_dir / photo.file).is_file(), photo.file
+            assert (static_dir / photo.file.replace(".jpg", ".card.jpg")).is_file(), photo.file
+            assert photo.caption and photo.author and photo.license_url.startswith("https://")
+
+
+@pytest.mark.django_db
+def test_seed_demo_adds_photos_and_backfills_without_duplicates():
+    from django.core.management import call_command
+
+    from apps.properties.demo_photos import DEMO_PHOTOS
+
+    from .models import PropertyImage
+
+    call_command("seed_demo", stdout=io.StringIO())
+    expected = sum(len(photos) for photos in DEMO_PHOTOS.values())
+    assert PropertyImage.objects.count() == expected
+    kyoto = Property.objects.get(title="Machiya townhouse near Kamogawa")
+    assert [p.static_path for p in kyoto.images.all()] == [p.static_path for p in DEMO_PHOTOS[kyoto.title]]
+
+    # A site seeded before photos existed: running the seed again fills in the missing ones,
+    # and leaves listings that already have photos alone.
+    kyoto.images.all().delete()
+    call_command("seed_demo", stdout=io.StringIO())
+    assert PropertyImage.objects.count() == expected
+    call_command("seed_demo", stdout=io.StringIO())
+    assert PropertyImage.objects.count() == expected
+
+
 # --- Shared demo host is read-only ------------------------------------------
 
 

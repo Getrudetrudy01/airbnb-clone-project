@@ -4,7 +4,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 
 import { api, fieldErrors } from "../api/client";
 import { useBookedDates, useListing, useReviews } from "../api/queries";
-import type { Booking, DateRange, Listing } from "../api/types";
+import type { Booking, DateRange, Listing, ListingImage } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ListingCover } from "../components/ListingCover";
 import { RangeCalendar, type Range } from "../components/RangeCalendar";
@@ -52,13 +52,17 @@ export function ListingPage() {
         </div>
       </header>
 
-      <div className={`gallery gallery--${Math.min(stay.images.length, 3) || 1}`}>
-        <ListingCover listing={stay} size="hero" />
-        {extraPhotos.map((photo) => (
-          <div key={photo.id} className="cover cover--hero">
-            <img src={photo.image} alt={photo.caption || stay.title} loading="lazy" />
-          </div>
-        ))}
+      <div className="gallery-wrap">
+        <div className={`gallery gallery--${Math.min(stay.images.length, 3) || 1}`}>
+          <ListingCover listing={stay} size="hero" />
+          {extraPhotos.map((photo) => (
+            <div key={photo.id} className="cover cover--hero">
+              {/* Above the fold, so load right away rather than lazily. */}
+              <img src={photo.image} alt={photo.caption || stay.title} decoding="async" />
+            </div>
+          ))}
+        </div>
+        <PhotoCredits photos={stay.images.slice(0, 3)} />
       </div>
 
       <div className="listing-columns">
@@ -267,5 +271,29 @@ function BookingPanel({ listing }: { listing: Listing }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Attribution for openly licensed demo photos (CC BY asks for author, licence and source). */
+function PhotoCredits({ photos }: { photos: ListingImage[] }) {
+  const credited = photos.filter((photo) => photo.credit);
+  if (credited.length === 0) return null;
+  return (
+    <p className="gallery-credits">
+      Photos:{" "}
+      {credited.map((photo, i) => (
+        <span key={photo.id}>
+          {i > 0 && " · "}
+          <a href={photo.credit!.source_url} target="_blank" rel="noreferrer noopener">
+            {photo.credit!.author}
+          </a>{" "}
+          (
+          <a href={photo.credit!.license_url} target="_blank" rel="noreferrer noopener">
+            {photo.credit!.license}
+          </a>
+          )
+        </span>
+      ))}
+    </p>
   );
 }

@@ -29,12 +29,25 @@ class Property(models.Model):
 
 class PropertyImage(models.Model):
     property = models.ForeignKey(Property, on_delete=models.CASCADE, related_name="images")
-    image = models.ImageField(upload_to="properties/%Y/%m/")
+    # A photo a host uploaded...
+    image = models.ImageField(upload_to="properties/%Y/%m/", blank=True)
+    # ...or one of the demo photos that ship with the app as static files (see demo_photos.py),
+    # e.g. "properties/demo/kyoto-1.jpg". Free hosting wipes uploaded files on every restart;
+    # static files are part of the build, so the demo listings never lose their photos.
+    static_path = models.CharField(max_length=200, blank=True)
     caption = models.CharField(max_length=200, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["created_at"]
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    (models.Q(image="") & ~models.Q(static_path="")) | (~models.Q(image="") & models.Q(static_path=""))
+                ),
+                name="property_image_has_one_source",
+            ),
+        ]
 
     def __str__(self):
         return f"Image for {self.property}"
