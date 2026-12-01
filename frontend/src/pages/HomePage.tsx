@@ -5,8 +5,9 @@ import { useListings, type ListingFilters } from "../api/queries";
 import { DemoHint } from "../components/DemoLogin";
 import { KeyTag } from "../components/KeyTag";
 import { ListingCard, ListingCardSkeleton } from "../components/ListingCard";
+import { SearchDates } from "../components/SearchDates";
 import { EmptyState, Notice } from "../components/ui";
-import { addDays, formatShortDate, nightsBetween, plural, today } from "../lib/format";
+import { formatShortDate, nightsBetween, plural } from "../lib/format";
 
 const SORTS = [
   { value: "", label: "Newest" },
@@ -74,14 +75,13 @@ export function HomePage() {
 
   const update = (key: keyof typeof draft, value: string) => {
     setFormError(undefined);
-    setDraft((current) => {
-      const next = { ...current, [key]: value };
-      // Keep check-out after check-in as people change dates.
-      if (key === "check_in" && value && (!next.check_out || next.check_out <= value)) {
-        next.check_out = addDays(value, 1);
-      }
-      return next;
-    });
+    setDraft((current) => ({ ...current, [key]: value }));
+  };
+
+  // The calendar only produces valid ranges, so both dates are set together.
+  const updateDates = (dates: { check_in: string; check_out: string }) => {
+    setFormError(undefined);
+    setDraft((current) => ({ ...current, ...dates }));
   };
 
   const submit = (event: FormEvent) => {
@@ -143,26 +143,7 @@ export function HomePage() {
                 autoComplete="off"
               />
             </div>
-            <div className="search-field">
-              <label htmlFor="search-in">Check-in</label>
-              <input
-                id="search-in"
-                type="date"
-                min={today()}
-                value={draft.check_in}
-                onChange={(e) => update("check_in", e.target.value)}
-              />
-            </div>
-            <div className="search-field">
-              <label htmlFor="search-out">Check-out</label>
-              <input
-                id="search-out"
-                type="date"
-                min={draft.check_in ? addDays(draft.check_in, 1) : today()}
-                value={draft.check_out}
-                onChange={(e) => update("check_out", e.target.value)}
-              />
-            </div>
+            <SearchDates checkIn={draft.check_in} checkOut={draft.check_out} onChange={updateDates} />
             <div className="search-field search-field--guests">
               <label htmlFor="search-guests">Guests</label>
               <select id="search-guests" value={draft.guests} onChange={(e) => update("guests", e.target.value)}>
