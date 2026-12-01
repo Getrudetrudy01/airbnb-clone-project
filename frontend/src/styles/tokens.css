@@ -12,7 +12,7 @@
   /* Ink */
   --ink: #17201d;
   --ink-2: #4f5b56;
-  --ink-3: #75807b;
+  --ink-3: #5e6763; /* At least 4.6:1 on every surface and wash below (WCAG AA for small text). */
   --line: #d3d9d1;
   --line-strong: #b4beb2;
 

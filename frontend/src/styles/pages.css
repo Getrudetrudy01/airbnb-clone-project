@@ -203,6 +203,75 @@
   border-radius: var(--r);
 }
 
+/*
+ * Check-in and check-out: two cells of the search grid that open one calendar.
+ * The entrance animation makes .search its own stacking context, so the pop-up's z-index
+ * only counts inside it; lift the whole search bar above the content that follows.
+ */
+.search {
+  position: relative;
+  z-index: 10;
+}
+
+.search-dates {
+  display: contents;
+}
+
+.search-date {
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 0 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.search-date.is-empty {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.search-date:focus {
+  outline: none;
+}
+
+.search-popover {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  left: 30%;
+  width: min(340px, calc(100vw - 2 * var(--gutter)));
+  padding: 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lift);
+}
+
+.search-popover:focus {
+  outline: none;
+}
+
+.search-popover-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (max-width: 720px) {
+  .search-popover {
+    left: 0;
+    right: 0;
+    width: auto;
+  }
+}
+
 @media (max-width: 960px) {
   .hero {
     grid-template-columns: minmax(0, 1fr);
@@ -249,29 +318,17 @@
   }
 }
 
-/* On phones the search comes first; the tag hangs just below it, smaller. */
+/*
+ * On phones the tag would sit between the search and the results, pushing the first stay
+ * about two screens down, and it only repeats what the search fields already show.
+ * Hide it there; the luggage tags on Trips carry the motif on small screens.
+ */
 @media (max-width: 720px) {
   .hero-tag {
-    order: 0;
-    margin-top: -16px;
-    justify-content: center;
-    --string-length: 64px;
-  }
-  .hero-tag .keytag-hanger {
-    width: 200px;
-  }
-  .hero-tag .keytag {
-    width: 196px;
-    padding: 60px 18px 18px;
-  }
-  .hero-tag .keytag-figure {
-    font-size: 4.5rem;
-  }
-  .hero-tag .keytag-figure--words {
-    font-size: 2.6rem;
+    display: none;
   }
   .hero {
-    padding-bottom: 48px;
+    padding-bottom: 40px;
   }
 }
 
@@ -317,14 +374,30 @@
   color: var(--ink-2);
 }
 
+/* Drawn chevron instead of the browser's own, so Sort and Price match the rest of the UI. */
 .sort select {
+  appearance: none;
   height: 36px;
-  padding: 0 32px 0 12px;
+  padding: 0 34px 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
-  background: var(--card);
+  background: var(--card)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%234f5b56' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 12px center;
+  font: inherit;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--ink);
+  cursor: pointer;
+}
+
+.sort select:hover {
+  border-color: var(--ink-3);
+}
+
+.sort select:focus-visible {
+  outline: 2px solid var(--pine);
+  outline-offset: 2px;
 }
 
 .results-more {
