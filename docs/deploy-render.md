@@ -61,7 +61,9 @@ Keep this string private: it contains the database password.
 
 ## 3. Optional: demo data
 
-For a portfolio or demo site: service → **Environment** → set `SEED_DEMO` to `True` → **Save, rebuild and deploy**. The next start creates 12 listings, demo hosts and guests (password `Keyhouse-demo-2026`). Set it back to `False` afterwards. It won't create duplicates either way.
+For a portfolio or demo site: service → **Environment** → set `SEED_DEMO` to `True` → **Save, rebuild and deploy**. The next start creates 12 listings with photos, demo hosts and guests (password `Keyhouse-demo-2026`). Set it back to `False` afterwards. It won't create duplicates either way.
+
+The demo photos ship with the app as static files, so unlike uploaded photos they survive restarts without a bucket. **Seeded before photos were added?** Run the seed again the same way: it keeps the existing demo data and only adds photos to listings that have none.
 
 Don't do this on a site with real users.
 

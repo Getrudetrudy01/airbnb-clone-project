@@ -13,7 +13,13 @@ export function ListingCover({ listing, size = "card" }: ListingCoverProps) {
   if (photo) {
     return (
       <div className={`cover cover--${size}`}>
-        <img src={photo.image} alt={photo.caption || listing.title} loading="lazy" />
+        <img
+          src={size === "card" ? photo.thumbnail : photo.image}
+          alt={photo.caption || listing.title}
+          // The stay page's main photo is the first thing people look at: don't lazy-load it.
+          loading={size === "card" ? "lazy" : "eager"}
+          decoding="async"
+        />
       </div>
     );
   }

@@ -68,7 +68,7 @@ python -m venv .venv
 pip install -r requirements/dev.txt
 cp .env.example .env              # then set SECRET_KEY to any long random string
 python manage.py migrate
-python manage.py seed_demo        # 12 listings, demo hosts and guests, past stays and reviews
+python manage.py seed_demo        # 12 listings with photos, demo hosts and guests, past stays and reviews
 python manage.py runserver
 
 # Frontend: http://localhost:3000 (in a second terminal)
@@ -91,6 +91,7 @@ pytest --cov=apps        # backend tests with a coverage report
 - [API reference](docs/api.md): endpoints, filters, booking rules, and testing payments locally. Interactive docs are at `/api/docs/`.
 - [Deploying to Render with Neon](docs/deploy-render.md) (the live demo) and [deploying to Railway](docs/deploy-railway.md)
 - [Original project plan](docs/project-plan.md): the design document written before any code, covering goals, roles, database design and security plans
+- [Photo credits](docs/photo-credits.md): the openly licensed photos used for the demo listings
 
 ## Project structure
 

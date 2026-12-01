@@ -8,7 +8,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.bookings.models import Booking
-from apps.properties.models import Property
+from apps.properties.demo_photos import DEMO_PHOTOS
+from apps.properties.models import Property, PropertyImage
 from apps.reviews.models import Review
 from apps.users.demo import DEMO_DOMAIN, DEMO_PASSWORD
 
@@ -186,7 +187,9 @@ class Command(BaseCommand):
         demo_users = User.objects.filter(email__endswith=f"@{DEMO_DOMAIN}")
         if demo_users.exists():
             if not reset:
-                self.stdout.write("Demo data already exists. Run with --reset to recreate it.")
+                # Sites seeded before demo photos existed still get them.
+                added = self._add_demo_photos()
+                self.stdout.write(f"Demo data already exists; added {added} demo photos. Use --reset to recreate it.")
                 return
             demo_users.delete()  # Cascades to listings, bookings and reviews.
 
@@ -223,8 +226,23 @@ class Command(BaseCommand):
                 Review.objects.create(booking=booking, property=listing, author=guest, rating=rating, comment=comment)
                 start = booking.check_out + timedelta(days=rng.randint(1, 6))
 
-        self.stdout.write(self.style.SUCCESS(f"Created {len(LISTINGS)} listings with past stays and reviews."))
+        photos = self._add_demo_photos()
+        self.stdout.write(
+            self.style.SUCCESS(f"Created {len(LISTINGS)} listings with {photos} photos, past stays and reviews.")
+        )
         self.stdout.write(f"Log in as guest@{DEMO_DOMAIN} or amara@{DEMO_DOMAIN} (host), password: {DEMO_PASSWORD}")
+
+    def _add_demo_photos(self):
+        """Attach the bundled photos to demo listings that have none. Returns how many were added."""
+        added = 0
+        demo_listings = Property.objects.filter(host__email__endswith=f"@{DEMO_DOMAIN}", title__in=DEMO_PHOTOS)
+        for listing in demo_listings:
+            if listing.images.exists():
+                continue  # Never mix with, or duplicate, photos it already has.
+            for photo in DEMO_PHOTOS[listing.title]:
+                PropertyImage.objects.create(property=listing, static_path=photo.static_path, caption=photo.caption)
+                added += 1
+        return added
 
     def _user(self, key, first, last, role):
         return User.objects.create_user(

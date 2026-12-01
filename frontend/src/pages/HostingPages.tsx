@@ -400,7 +400,7 @@ function PhotoManager({ listing }: { listing: Listing }) {
       <div className="photo-grid">
         {listing.images.map((image, i) => (
           <figure key={image.id} className="photo">
-            <img src={image.image} alt={image.caption || `Photo ${i + 1}`} />
+            <img src={image.thumbnail} alt={image.caption || `Photo ${i + 1}`} loading="lazy" />
             {i === 0 && <span className="photo-badge">Cover</span>}
             <button
               type="button"
