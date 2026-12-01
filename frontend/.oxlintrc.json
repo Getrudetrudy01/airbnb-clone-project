@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "react",
+    "jsx-a11y",
+    "vitest",
+    "unicorn",
+    "oxc"
+  ],
+  "env": {
+    "browser": true,
+    "es2022": true
+  },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "rules": {
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "error",
+    "react/react-in-jsx-scope": "off",
+    "no-console": "error",
+    // Flags effects that intentionally re-run on a value they don't read, like scrolling
+    // to the top when the route changes. react-hooks/exhaustive-deps covers missing ones.
+    "react/exhaustive-effect-dependencies": "off",
+    // Suggests swapping working ARIA roles for elements with different behaviour
+    // (a native <dialog> for the date pop-up, <output> for status messages).
+    "jsx-a11y/prefer-tag-over-role": "off",
+    // Wrongly rejects valid tokens such as "given-name" and "family-name".
+    "jsx-a11y/autocomplete-valid": "off",
+    // Every .sort() here runs on a fresh array from .filter(); toSorted() needs ES2023.
+    "unicorn/no-array-sort": "off"
+  },
+  "ignorePatterns": [
+    "dist"
+  ]
+}

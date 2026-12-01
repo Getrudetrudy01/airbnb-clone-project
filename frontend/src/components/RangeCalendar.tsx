@@ -86,9 +86,17 @@ export function RangeCalendar({ value, onChange, booked }: RangeCalendarProps) {
         </button>
       </div>
 
-      <div className="calendar-grid" role="grid" onMouseLeave={() => setHovered(undefined)}>
+      {/* Each day button's label carries its full date, so the weekday letters are only visual.
+          Mouse-leave only clears the hover preview; keyboard users get the same preview on focus. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      <div
+        className="calendar-grid"
+        role="group"
+        aria-label={formatMonth(month)}
+        onMouseLeave={() => setHovered(undefined)}
+      >
         {WEEKDAYS.map((d) => (
-          <span key={d} className="calendar-weekday" role="columnheader">
+          <span key={d} className="calendar-weekday" aria-hidden="true">
             {d}
           </span>
         ))}

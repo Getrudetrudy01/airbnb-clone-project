@@ -28,7 +28,7 @@ On the login page, choose **Explore as a guest** or **Explore as a host** to loo
 - **Payments that fail safely.** Stripe webhooks are signature-verified and safe to receive twice. A failed refund rolls back the cancellation, so a guest is never left cancelled *and* charged. Late payments for released dates are refunded rather than double-booked. See [`apps/payments/services.py`](apps/payments/services.py).
 - **Unpaid reservations release themselves.** A reservation left unpaid for an hour stops blocking dates without needing a background job, which keeps hosting simple and cheap. See [`apps/bookings/models.py`](apps/bookings/models.py).
 - **Security by default.** JWT auth with automatic token refresh, rate limits, role-based permissions (only hosts list places; only owners edit them), names shown to other users but never email addresses, shared demo accounts that can't edit public content or see real users' bookings, and production settings verified by `manage.py check --deploy` in CI.
-- **Tested.** Around 120 pytest tests (about 95% coverage) run in GitHub Actions against **both MySQL and PostgreSQL**, alongside linting, a missing-migrations check and a type-checked frontend build.
+- **Tested.** Around 130 pytest tests (about 95% coverage) run in GitHub Actions against **both MySQL and PostgreSQL**, alongside linting, a missing-migrations check and a type-checked frontend build. Frontend tests cover the date-range calendar, the search bar's date picker, token refresh and session restore, and Oxlint checks the React code, including hooks and accessibility rules.
 - **One deployable unit.** A multi-stage Docker build compiles the React app, and Django serves it with the API on one domain, so there's no cross-origin setup. Deploys from a Render Blueprint.
 - **A considered UI.** A custom date-range calendar, keyboard-accessible controls, reduced-motion support, responsive layouts down to phone width, and a visual identity built around an old hotel key tag.
 
@@ -82,8 +82,9 @@ Demo accounts: `guest@demo.keyhouse.test` and `amara@demo.keyhouse.test` (host),
 ### Checks
 
 ```bash
-sh scripts/check.sh      # everything CI runs: lint, migrations, tests, production settings, frontend build
+sh scripts/check.sh      # everything CI runs: lint, migrations, tests, production settings, frontend lint, tests and build
 pytest --cov=apps        # backend tests with a coverage report
+cd frontend && npm test  # frontend tests (Vitest and Testing Library)
 ```
 
 ## Documentation
