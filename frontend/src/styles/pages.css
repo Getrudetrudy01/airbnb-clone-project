@@ -1063,3 +1063,136 @@
 .page-head + .notice {
   margin: -8px 0 32px;
 }
+
+/* ===== A stay's rides ===== */
+
+.stay-rides {
+  margin-top: 36px;
+  scroll-margin-top: 96px;
+}
+
+.stay-rides-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.stay-rides-head .section-title {
+  margin: 0;
+}
+
+.rides-earlier {
+  margin-top: 18px;
+}
+
+.rides-earlier summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.ride-form {
+  display: grid;
+  gap: 16px;
+  padding: 22px;
+  margin-bottom: 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-soft);
+}
+
+.ride-form-title {
+  font-size: var(--step-1);
+  font-weight: 600;
+}
+
+.place-search {
+  display: flex;
+  gap: 8px;
+}
+
+.place-search input {
+  flex: 1;
+  min-width: 0;
+}
+
+.place-results {
+  display: grid;
+  gap: 6px;
+  margin: -6px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.place-results label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  font-size: 0.9375rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.place-results label:hover {
+  background: var(--wash);
+}
+
+.place-results label.is-on {
+  border-color: var(--pine);
+  background: var(--pine-wash);
+}
+
+.place-results input {
+  margin-top: 3px;
+  accent-color: var(--pine);
+}
+
+.ride-quote {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r);
+  background: var(--amber-wash);
+  color: var(--amber-ink);
+}
+
+.ride-quote-fare {
+  font-family: var(--font-display);
+  font-size: var(--step-2);
+  font-weight: 800;
+}
+
+.ride-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rides-status {
+  margin-top: -4px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--amber-wash);
+  color: var(--amber-ink);
+  font-size: var(--step--1);
+}
+
+.rides-status--on {
+  background: var(--pine-wash);
+  color: var(--pine-deep);
+}
+
+@media (max-width: 560px) {
+  .ride-form {
+    padding: 16px;
+  }
+}

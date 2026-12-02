@@ -1,4 +1,4 @@
-export type Role = "guest" | "host" | "admin";
+export type Role = "guest" | "host" | "driver" | "admin";
 
 export interface User {
   id: number;
@@ -45,6 +45,13 @@ export interface Listing {
   country: string;
   price_per_night: string;
   max_guests: number;
+  /** Looked up from the address when the listing is saved; null if it couldn't be found. */
+  latitude: string | null;
+  longitude: string | null;
+  /** IANA time zone, e.g. "Africa/Nairobi". Ride pickup times are local to it. */
+  timezone: string;
+  /** Rides need the place's location and time zone. */
+  rides_available: boolean;
   images: ListingImage[];
   average_rating: number | null;
   review_count: number;
@@ -54,7 +61,7 @@ export interface Listing {
 
 export type ListingInput = Pick<
   Listing,
-  "title" | "description" | "address" | "city" | "country" | "price_per_night" | "max_guests"
+  "title" | "description" | "address" | "city" | "country" | "price_per_night" | "max_guests" | "timezone"
 >;
 
 export type BookingStatus = "pending" | "confirmed" | "cancelled";
@@ -72,6 +79,66 @@ export interface Booking {
   total_price: string;
   status: BookingStatus;
   created_at: string;
+}
+
+export interface Place {
+  label: string;
+  latitude: string;
+  longitude: string;
+}
+
+export interface Vehicle {
+  make: string;
+  model: string;
+  colour: string;
+  plate: string;
+  seats: number;
+}
+
+export type RideDirection = "to_stay" | "from_stay";
+export type RideStatus = "pending" | "requested" | "accepted" | "completed" | "cancelled";
+export type RideCancelReason = "" | "guest" | "unpaid" | "no_driver" | "stay_cancelled";
+
+export interface Ride {
+  id: number;
+  stay: { booking: number; property: number; title: string; check_in: string; check_out: string };
+  direction: RideDirection;
+  pickup: Place;
+  dropoff: Place;
+  /** With the stay's UTC offset, e.g. "2026-12-07T14:30:00+03:00". */
+  pickup_at: string;
+  timezone: string;
+  passengers: number;
+  notes: string;
+  distance_km: string;
+  duration_minutes: number;
+  fare: string;
+  currency: string;
+  paid: boolean;
+  status: RideStatus;
+  cancel_reason: RideCancelReason;
+  /** After this moment the guest can no longer cancel. */
+  cancel_deadline: string;
+  guest: PublicUser;
+  driver: (PublicUser & { vehicle: Vehicle | null }) | null;
+  created_at: string;
+}
+
+export interface RideInput {
+  booking: number;
+  direction: RideDirection;
+  place: Place;
+  /** The stay's local time, without an offset: "2026-12-07T14:30". */
+  pickup_at: string;
+  passengers: number;
+  notes: string;
+}
+
+export interface RideQuote {
+  distance_km: string;
+  duration_minutes: number;
+  fare: string;
+  currency: string;
 }
 
 export interface Review {

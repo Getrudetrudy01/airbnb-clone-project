@@ -4,7 +4,7 @@ Search places to stay, book dates on an availability calendar, pay with Stripe, 
 
 **[Live demo → keyhouse.onrender.com](https://keyhouse.onrender.com)**
 
-On the login page, choose **Explore as a guest** or **Explore as a host** to look around without signing up. To try paying, use Stripe's test card `4242 4242 4242 4242` with any future date and any CVC.
+On the login page, choose **Explore as a guest**, **a host** or **a driver** to look around without signing up. To try paying, use Stripe's test card `4242 4242 4242 4242` with any future date and any CVC.
 
 ![Keyhouse home page: a large "Book a place to stay" heading, a search bar, an amber hotel key tag that mirrors the search, and a grid of stays](docs/screenshots/home.png)
 
@@ -15,12 +15,15 @@ On the login page, choose **Explore as a guest** or **Explore as a host** to loo
 - **Pay.** Stripe Checkout takes the payment and a webhook confirms the booking. Cancelling a paid booking refunds it.
 - **Review.** Guests rate and review a stay after checking out. Listings show their average rating.
 - **Host.** List a place, upload photos, and confirm or decline bookings.
+- **Ride.** Book a ride to or from your stay, such as an airport pickup on arrival day, at a fixed fare paid up front. Keyhouse's own drivers accept waiting rides, and the guest sees the driver's name and car.
 
 | A stay, with its availability calendar | Trips: each booking is a luggage tag |
 |---|---|
 | ![Stay page for a Kyoto townhouse with a booking panel and a calendar showing 7–11 December selected](docs/screenshots/stay.png) | ![Trips page with one booking awaiting payment and one confirmed](docs/screenshots/trips.png) |
 
 <p align="center"><img src="docs/screenshots/mobile.png" alt="The home page on a phone" width="300"></p>
+
+![A confirmed stay with two rides: an airport pickup at 14:30 Nairobi time with the driver and car shown, and a departure ride awaiting payment](docs/screenshots/rides.png)
 
 ## Engineering highlights
 
@@ -29,9 +32,9 @@ On the login page, choose **Explore as a guest** or **Explore as a host** to loo
 - **Rides that can't go wrong quietly.** Accepting a ride locks both the driver and the ride, so two drivers can't take the same ride and no driver is booked for two at once. Pickup times are stored in UTC but entered and shown in the stay's own time zone. Cancelling a stay cancels and refunds its rides in the same transaction, and paid rides no driver accepted are refunded automatically. See [`apps/rides/services.py`](apps/rides/services.py).
 - **Unpaid reservations release themselves.** A reservation left unpaid for an hour stops blocking dates without needing a background job, which keeps hosting simple and cheap. See [`apps/bookings/models.py`](apps/bookings/models.py).
 - **Security by default.** JWT auth with automatic token refresh, rate limits, role-based permissions (only hosts list places; only owners edit them), names shown to other users but never email addresses, shared demo accounts that can't edit public content or see real users' bookings, and production settings verified by `manage.py check --deploy` in CI.
-- **Tested.** Around 190 pytest tests (about 95% coverage) run in GitHub Actions against **both MySQL and PostgreSQL**, alongside linting, a missing-migrations check and a type-checked frontend build. Frontend tests cover the date-range calendar, the search bar's date picker, token refresh and session restore, and Oxlint checks the React code, including hooks and accessibility rules.
+- **Tested.** Around 190 pytest tests (about 95% coverage) run in GitHub Actions against **both MySQL and PostgreSQL**, alongside linting, a missing-migrations check and a type-checked frontend build. Frontend tests cover the date-range calendar, the search bar's date picker, booking a ride, the driver's page, token refresh and session restore, and Oxlint checks the React code, including hooks and accessibility rules.
 - **One deployable unit.** A multi-stage Docker build compiles the React app, and Django serves it with the API on one domain, so there's no cross-origin setup. Deploys from a Render Blueprint.
-- **A considered UI.** A custom date-range calendar, keyboard-accessible controls, reduced-motion support, responsive layouts down to phone width, and a visual identity built around an old hotel key tag.
+- **A considered UI.** A custom date-range calendar, rides shown as tickets in the stay's own time zone, keyboard-accessible controls, reduced-motion support, responsive layouts down to phone width, and a visual identity built around an old hotel key tag.
 
 ## Tech stack
 

@@ -187,6 +187,8 @@
 .field {
   display: grid;
   gap: 6px;
+  /* In a row where only one field has a hint, keep both inputs level. */
+  align-content: start;
 }
 
 .field label {
@@ -206,6 +208,18 @@
   background: var(--card);
   font-size: var(--step-0);
   transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+/* Same height and drawn chevron as the rest of the UI, rather than the browser's own control. */
+.field select {
+  appearance: none;
+  height: 46px;
+  padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%234f5b56' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  color: var(--ink);
+  cursor: pointer;
 }
 
 .field textarea,
@@ -1119,6 +1133,11 @@
   margin-top: 4px;
 }
 
+/* An odd one out takes the whole last row. */
+.demo-login-buttons > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 @media (max-width: 420px) {
   .demo-login-buttons {
     grid-template-columns: 1fr;
@@ -1154,4 +1173,271 @@
   color: var(--amber-ink);
   padding: 3px 8px;
   border-radius: 999px;
+}
+
+/* ===== Rides: a ride as a transit ticket ===== */
+
+.rides {
+  display: grid;
+  gap: 14px;
+}
+
+.rideticket {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-soft);
+}
+
+.rideticket-stub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 18px 10px;
+  background: var(--amber-wash);
+  color: var(--amber-ink);
+  /* Punched notches top and bottom, like a tear-off ticket. */
+  border-right: 2px dashed rgb(23 32 29 / 22%);
+}
+
+.rideticket-stub::before,
+.rideticket-stub::after {
+  content: "";
+  position: absolute;
+  right: -9px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--plaster);
+  border: 1px solid var(--line);
+}
+
+.rideticket-stub::before {
+  top: -9px;
+}
+
+.rideticket-stub::after {
+  bottom: -9px;
+}
+
+.rideticket--confirmed .rideticket-stub {
+  background: var(--pine);
+  color: var(--plaster);
+}
+
+.rideticket--cancelled .rideticket-stub {
+  background: var(--wash);
+  color: var(--ink-3);
+}
+
+.rideticket-time {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 2.5rem;
+  line-height: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+
+.rideticket-zone {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.rideticket-body {
+  padding: 16px 20px;
+  min-width: 0;
+}
+
+.rideticket-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.rideticket-eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.rideticket-stay {
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.rideticket-route {
+  list-style: none;
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0 0 0 18px;
+  position: relative;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+/* The line between pickup and drop-off, with a dot at each end. */
+.rideticket-route::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 8px;
+  bottom: 8px;
+  border-left: 2px dotted var(--line-strong);
+}
+
+.rideticket-route li {
+  position: relative;
+}
+
+.rideticket-route li::before {
+  content: "";
+  position: absolute;
+  left: -18px;
+  top: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 2px solid var(--pine);
+}
+
+.rideticket-route li:last-child::before {
+  background: var(--pine);
+}
+
+.rideticket-route-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.rideticket-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.rideticket-facts dt {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.rideticket-facts dd {
+  font-weight: 500;
+  font-size: 0.9375rem;
+}
+
+.rideticket-car,
+.rideticket-notes {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--pine-wash);
+  color: var(--pine-deep);
+  font-size: 0.9375rem;
+}
+
+.rideticket-notes {
+  background: var(--wash);
+  color: var(--ink);
+}
+
+.rideticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.rideticket-actions .notice {
+  width: 100%;
+}
+
+@media (max-width: 720px) {
+  .rideticket {
+    grid-template-columns: 1fr;
+  }
+  .rideticket-stub {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 12px 16px;
+    border-right: 0;
+    border-bottom: 2px dashed rgb(23 32 29 / 22%);
+  }
+  .rideticket-stub::before,
+  .rideticket-stub::after {
+    display: none;
+  }
+  .rideticket-time {
+    font-size: 2rem;
+  }
+  .rideticket-body {
+    padding: 14px 16px;
+  }
+  .rideticket-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rideticket-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Two-option toggle, e.g. ride direction. */
+.segmented {
+  display: inline-flex;
+  justify-self: start;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--card);
+}
+
+.segmented label {
+  position: relative;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  color: var(--ink-2);
+}
+
+.segmented label.is-on {
+  background: var(--pine);
+  color: var(--plaster);
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--pine);
+  outline-offset: 2px;
 }

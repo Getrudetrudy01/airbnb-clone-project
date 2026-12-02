@@ -21,7 +21,7 @@ interface AuthValue {
   status: Status;
   logIn: (email: string, password: string) => Promise<User>;
   register: (input: RegisterInput) => Promise<User>;
-  logInAsDemo: (role: "guest" | "host") => Promise<User>;
+  logInAsDemo: (role: "guest" | "host" | "driver") => Promise<User>;
   logOut: () => void;
 }
 
@@ -88,7 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logInAsDemo = useCallback(
-    async (role: "guest" | "host") => {
+    async (role: "guest" | "host" | "driver") => {
       const tokens = await api<{ access: string; refresh: string }>("/api/auth/demo/", {
         method: "POST",
         body: { role },

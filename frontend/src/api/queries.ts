@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { Booking, DateRange, Listing, Page, Review } from "./types";
+import type { Booking, DateRange, Listing, Page, Review, Ride } from "./types";
 
 export interface ListingFilters {
   city?: string;
@@ -98,5 +98,34 @@ export function useBooking(id: number, poll = false) {
     queryFn: () => api<Booking>(`/api/bookings/${id}/`),
     // After returning from Stripe, the webhook may land a moment later.
     refetchInterval: (query) => (poll && query.state.data?.status === "pending" ? 2000 : false),
+  });
+}
+
+/** The user's rides: ones they booked as a guest, and ones they're driving. */
+export function useRides(enabled = true) {
+  return useQuery({
+    queryKey: ["rides"],
+    queryFn: () => fetchAllPages<Ride>("/api/rides/"),
+    enabled,
+  });
+}
+
+export function useRide(id: number | undefined, poll = false) {
+  return useQuery({
+    queryKey: ["ride", id],
+    queryFn: () => api<Ride>(`/api/rides/${id}/`),
+    enabled: id !== undefined && Number.isFinite(id),
+    // After returning from Stripe, the webhook may land a moment later.
+    refetchInterval: (query) => (poll && query.state.data?.status === "pending" ? 2000 : false),
+  });
+}
+
+/** Paid rides waiting for a driver (drivers only). Refreshed often: other drivers take them too. */
+export function useOpenRides(enabled = true) {
+  return useQuery({
+    queryKey: ["rides", "open"],
+    queryFn: () => fetchAllPages<Ride>("/api/rides/open/"),
+    enabled,
+    refetchInterval: 30_000,
   });
 }
