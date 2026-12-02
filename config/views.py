@@ -1,3 +1,4 @@
+import hmac
 import logging
 
 from django.conf import settings
@@ -42,6 +43,30 @@ class LiveView(APIView):
     @extend_schema(exclude=True)
     def get(self, request):
         return Response({"status": "ok"})
+
+
+class ScheduledTasksView(APIView):
+    """Run the scheduled housekeeping (see apps/tasks.py), for hosts without cron.
+
+    Call it every 10 minutes from an external scheduler such as cron-job.org, with
+    `Authorization: Bearer <CRON_SECRET>`. Answers 404 when CRON_SECRET isn't set.
+    """
+
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = []
+
+    @extend_schema(exclude=True)
+    def post(self, request):
+        from apps.tasks import run_scheduled_tasks
+
+        secret = settings.CRON_SECRET
+        if not secret:
+            return Response({"detail": "Not found."}, status=404)
+        given = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        if not hmac.compare_digest(given.encode(), secret.encode()):
+            return Response({"detail": "Invalid secret."}, status=403)
+        return Response(run_scheduled_tasks())
 
 
 def spa(request):

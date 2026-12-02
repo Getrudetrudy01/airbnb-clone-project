@@ -45,6 +45,8 @@ class User(AbstractUser):
     class Role(models.TextChoices):
         GUEST = "guest", "Guest"
         HOST = "host", "Host"
+        # Keyhouse's own drivers. Created by staff in the admin, never through sign-up.
+        DRIVER = "driver", "Driver"
         ADMIN = "admin", "Admin"
 
     username = None
@@ -75,3 +77,7 @@ class User(AbstractUser):
     @property
     def is_host(self):
         return self.role == self.Role.HOST
+
+    @property
+    def is_driver(self):
+        return self.role == self.Role.DRIVER

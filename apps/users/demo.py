@@ -7,6 +7,7 @@ DEMO_PASSWORD = "Keyhouse-demo-2026"
 DEMO_LOGINS = {
     "guest": f"guest@{DEMO_DOMAIN}",
     "host": f"amara@{DEMO_DOMAIN}",
+    "driver": f"driver@{DEMO_DOMAIN}",
 }
 
 DEMO_READ_ONLY_MESSAGE = (

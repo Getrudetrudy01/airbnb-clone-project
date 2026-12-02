@@ -94,3 +94,9 @@ def _no_https_redirect(settings):
     # With DEBUG off (as in CI), production settings redirect HTTP to HTTPS;
     # the test client speaks plain HTTP, so every request would get a 301.
     settings.SECURE_SSL_REDIRECT = False
+
+
+@pytest.fixture(autouse=True)
+def _no_geocoding(settings):
+    # Never call OpenStreetMap from tests. Tests of geocoding turn it back on and mock the request.
+    settings.GEOCODER_URL = ""

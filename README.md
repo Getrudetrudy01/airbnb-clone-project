@@ -26,9 +26,10 @@ On the login page, choose **Explore as a guest** or **Explore as a host** to loo
 
 - **No double bookings, even under load.** Creating a booking locks the listing's row (`SELECT … FOR UPDATE`) while it checks for overlaps, so two people booking the same dates at the same moment can't both succeed. See [`apps/bookings/services.py`](apps/bookings/services.py).
 - **Payments that fail safely.** Stripe webhooks are signature-verified and safe to receive twice. A failed refund rolls back the cancellation, so a guest is never left cancelled *and* charged. Late payments for released dates are refunded rather than double-booked. See [`apps/payments/services.py`](apps/payments/services.py).
+- **Rides that can't go wrong quietly.** Accepting a ride locks both the driver and the ride, so two drivers can't take the same ride and no driver is booked for two at once. Pickup times are stored in UTC but entered and shown in the stay's own time zone. Cancelling a stay cancels and refunds its rides in the same transaction, and paid rides no driver accepted are refunded automatically. See [`apps/rides/services.py`](apps/rides/services.py).
 - **Unpaid reservations release themselves.** A reservation left unpaid for an hour stops blocking dates without needing a background job, which keeps hosting simple and cheap. See [`apps/bookings/models.py`](apps/bookings/models.py).
 - **Security by default.** JWT auth with automatic token refresh, rate limits, role-based permissions (only hosts list places; only owners edit them), names shown to other users but never email addresses, shared demo accounts that can't edit public content or see real users' bookings, and production settings verified by `manage.py check --deploy` in CI.
-- **Tested.** Around 130 pytest tests (about 95% coverage) run in GitHub Actions against **both MySQL and PostgreSQL**, alongside linting, a missing-migrations check and a type-checked frontend build. Frontend tests cover the date-range calendar, the search bar's date picker, token refresh and session restore, and Oxlint checks the React code, including hooks and accessibility rules.
+- **Tested.** Around 190 pytest tests (about 95% coverage) run in GitHub Actions against **both MySQL and PostgreSQL**, alongside linting, a missing-migrations check and a type-checked frontend build. Frontend tests cover the date-range calendar, the search bar's date picker, token refresh and session restore, and Oxlint checks the React code, including hooks and accessibility rules.
 - **One deployable unit.** A multi-stage Docker build compiles the React app, and Django serves it with the API on one domain, so there's no cross-origin setup. Deploys from a Render Blueprint.
 - **A considered UI.** A custom date-range calendar, keyboard-accessible controls, reduced-motion support, responsive layouts down to phone width, and a visual identity built around an old hotel key tag.
 
@@ -55,7 +56,7 @@ On the login page, choose **Explore as a guest** or **Explore as a host** to loo
               PostgreSQL / MySQL
 ```
 
-Django apps: `users` (email login, guest/host roles, demo accounts), `properties` (listings, photos, search), `bookings` (reservations and availability), `reviews`, and `payments` (Stripe).
+Django apps: `users` (email login, guest/host/driver roles, demo accounts), `properties` (listings, photos, search), `bookings` (reservations and availability), `reviews`, `payments` (Stripe, for stays and rides), and `rides` (scheduled rides, drivers and vehicles, fares, address search via OpenStreetMap).
 
 ## Run it locally
 
@@ -68,7 +69,7 @@ python -m venv .venv
 pip install -r requirements/dev.txt
 cp .env.example .env              # then set SECRET_KEY to any long random string
 python manage.py migrate
-python manage.py seed_demo        # 12 listings with photos, demo hosts and guests, past stays and reviews
+python manage.py seed_demo        # 12 listings with photos, demo hosts, guests and a driver, past stays and reviews
 python manage.py runserver
 
 # Frontend: http://localhost:3000 (in a second terminal)
@@ -77,7 +78,7 @@ npm install
 npm run dev
 ```
 
-Demo accounts: `guest@demo.keyhouse.test` and `amara@demo.keyhouse.test` (host), password `Keyhouse-demo-2026`, or use the **Explore as…** buttons on the login page. For MySQL in Docker instead of SQLite, run `docker compose up --build`.
+Demo accounts: `guest@demo.keyhouse.test`, `amara@demo.keyhouse.test` (host) and `driver@demo.keyhouse.test` (driver), password `Keyhouse-demo-2026`, or use the **Explore as…** buttons on the login page. For MySQL in Docker instead of SQLite, run `docker compose up --build`.
 
 ### Checks
 
@@ -97,7 +98,7 @@ cd frontend && npm test  # frontend tests (Vitest and Testing Library)
 ## Project structure
 
 ```
-apps/            Django apps: users, properties, bookings, reviews, payments
+apps/            Django apps: users, properties, bookings, reviews, payments, rides
 config/          Settings, URLs, health check, SPA view
 frontend/        React + TypeScript app
 docs/            Guides, API reference, screenshots, original plan

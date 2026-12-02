@@ -11,7 +11,8 @@ from apps.bookings.models import Booking
 from apps.properties.demo_photos import DEMO_PHOTOS
 from apps.properties.models import Property, PropertyImage
 from apps.reviews.models import Review
-from apps.users.demo import DEMO_DOMAIN, DEMO_PASSWORD
+from apps.rides.models import Vehicle
+from apps.users.demo import DEMO_DOMAIN, DEMO_LOGINS, DEMO_PASSWORD
 
 User = get_user_model()
 
@@ -165,6 +166,27 @@ LISTINGS = [
     ),
 ]
 
+# Where each demo listing is (approximately, at street level) and its time zone, for rides.
+# Set directly rather than looked up, so seeding never depends on a network service.
+LOCATIONS = {
+    "Tiled flat above the tram line": ("38.716600", "-9.130500", "Europe/Lisbon"),
+    "Garden cottage in Kilimani": ("-1.294500", "36.784000", "Africa/Nairobi"),
+    "Beach house on the Nyali shore": ("-4.028700", "39.720300", "Africa/Nairobi"),
+    "Machiya townhouse near Kamogawa": ("34.996000", "135.768000", "Asia/Tokyo"),
+    "Courtyard loft in Kreuzberg": ("52.502000", "13.414000", "Europe/Berlin"),
+    "Studio by the Ribeira steps": ("41.140500", "-8.609000", "Europe/Lisbon"),
+    "Lakeside cabin near Hallstatt": ("47.562200", "13.649300", "Europe/Vienna"),
+    "Quiet room in Nakameguro": ("35.644000", "139.699000", "Asia/Tokyo"),
+    "Forest lodge near Naivasha": ("-0.800000", "36.360000", "Africa/Nairobi"),
+    "Whitewashed house in the Alfama": ("38.711500", "-9.128300", "Europe/Lisbon"),
+    "Altbau apartment in Prenzlauer Berg": ("52.535500", "13.417500", "Europe/Berlin"),
+    "Onsen ryokan suite in Hakone": ("35.249000", "139.047000", "Asia/Tokyo"),
+}
+
+# The demo driver, for trying rides from the driver's side.
+DRIVER = ("driver", "Joseph", "Kamau")
+DRIVER_VEHICLE = {"make": "Toyota", "model": "Noah", "colour": "Silver", "plate": "KDM 482Q", "seats": 6}
+
 REVIEW_LINES = [
     (5, "Exactly as described, and spotless. We'd book it again tomorrow."),
     (5, "The host's notes on where to eat were better than any guidebook."),
@@ -187,9 +209,14 @@ class Command(BaseCommand):
         demo_users = User.objects.filter(email__endswith=f"@{DEMO_DOMAIN}")
         if demo_users.exists():
             if not reset:
-                # Sites seeded before demo photos existed still get them.
+                # Sites seeded before demo photos and rides existed still get them.
                 added = self._add_demo_photos()
-                self.stdout.write(f"Demo data already exists; added {added} demo photos. Use --reset to recreate it.")
+                located = self._add_demo_locations()
+                driver = "added the demo driver" if self._add_demo_driver() else "the demo driver exists"
+                self.stdout.write(
+                    f"Demo data already exists; added {added} demo photos, located {located} listings, {driver}. "
+                    "Use --reset to recreate it."
+                )
                 return
             demo_users.delete()  # Cascades to listings, bookings and reviews.
 
@@ -227,10 +254,17 @@ class Command(BaseCommand):
                 start = booking.check_out + timedelta(days=rng.randint(1, 6))
 
         photos = self._add_demo_photos()
+        self._add_demo_locations()
+        self._add_demo_driver()
         self.stdout.write(
-            self.style.SUCCESS(f"Created {len(LISTINGS)} listings with {photos} photos, past stays and reviews.")
+            self.style.SUCCESS(
+                f"Created {len(LISTINGS)} listings with {photos} photos, past stays, reviews and a demo driver."
+            )
         )
-        self.stdout.write(f"Log in as guest@{DEMO_DOMAIN} or amara@{DEMO_DOMAIN} (host), password: {DEMO_PASSWORD}")
+        self.stdout.write(
+            f"Log in as {DEMO_LOGINS['guest']}, {DEMO_LOGINS['host']} (host) or {DEMO_LOGINS['driver']} (driver), "
+            f"password: {DEMO_PASSWORD}"
+        )
 
     def _add_demo_photos(self):
         """Attach the bundled photos to demo listings that have none. Returns how many were added."""
@@ -243,6 +277,27 @@ class Command(BaseCommand):
                 PropertyImage.objects.create(property=listing, static_path=photo.static_path, caption=photo.caption)
                 added += 1
         return added
+
+    def _add_demo_locations(self):
+        """Give demo listings their coordinates and time zone where missing. Returns how many changed."""
+        located = 0
+        for listing in Property.objects.filter(host__email__endswith=f"@{DEMO_DOMAIN}", title__in=LOCATIONS):
+            if listing.rides_available:
+                continue
+            lat, lon, zone = LOCATIONS[listing.title]
+            listing.latitude, listing.longitude, listing.timezone = Decimal(lat), Decimal(lon), zone
+            listing.save(update_fields=["latitude", "longitude", "timezone", "updated_at"])
+            located += 1
+        return located
+
+    def _add_demo_driver(self):
+        """Create the demo driver and their car if missing. Returns True if created."""
+        key, first, last = DRIVER
+        if User.objects.filter(email=f"{key}@{DEMO_DOMAIN}").exists():
+            return False
+        driver = self._user(key, first, last, User.Role.DRIVER)
+        Vehicle.objects.create(driver=driver, **DRIVER_VEHICLE)
+        return True
 
     def _user(self, key, first, last, role):
         return User.objects.create_user(

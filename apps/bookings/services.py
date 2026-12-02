@@ -5,6 +5,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.payments import services as payment_services
 from apps.payments.models import Payment
 from apps.properties.models import Property
+from apps.rides import services as ride_services
 from apps.users.demo import DEMO_LISTINGS_ONLY_MESSAGE, is_demo_email
 
 from .models import Booking, payment_cutoff
@@ -99,9 +100,11 @@ def cancel_booking(*, booking_id, user):
         raise ValidationError({"status": "Bookings cannot be cancelled on or after the check-in date."})
     booking.status = Booking.Status.CANCELLED
     booking.save(update_fields=["status", "updated_at"])
+    # No stay, no rides: cancel and refund them too.
+    ride_services.cancel_rides_for_booking(booking)
 
     payment = Payment.objects.select_for_update().filter(booking=booking).first()
     if payment and payment.status == Payment.Status.COMPLETED:
-        # If the refund fails, the whole transaction rolls back and the booking stays active.
+        # If any refund fails, the whole transaction rolls back and the booking stays active.
         payment_services.refund(payment)
     return booking

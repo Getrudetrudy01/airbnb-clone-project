@@ -58,6 +58,7 @@ LOCAL_APPS = [
     "apps.bookings",
     "apps.reviews",
     "apps.payments",
+    "apps.rides",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -142,6 +143,7 @@ REST_FRAMEWORK = {
         "anon": env("ANON_THROTTLE_RATE", default="60/min"),
         "user": env("USER_THROTTLE_RATE", default="300/min"),
         "auth": env("AUTH_THROTTLE_RATE", default="10/min"),
+        "geocode": env("GEOCODE_THROTTLE_RATE", default="10/min"),
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
@@ -179,6 +181,31 @@ DEMO_LOGIN_ENABLED = env.bool("DEMO_LOGIN_ENABLED", default=True)
 # Pending bookings that aren't paid within this window are cancelled by the
 # `expire_unpaid_bookings` management command, freeing their dates.
 BOOKING_PAYMENT_WINDOW_MINUTES = env.int("BOOKING_PAYMENT_WINDOW_MINUTES", default=60)
+
+
+# Rides to and from stays, driven by Keyhouse's own drivers. Fares are in PAYMENTS_CURRENCY.
+
+RIDE_BASE_FARE = env("RIDE_BASE_FARE", default="4.00")
+RIDE_PER_KM = env("RIDE_PER_KM", default="1.10")
+RIDE_MIN_FARE = env("RIDE_MIN_FARE", default="10.00")
+RIDE_MAX_DISTANCE_KM = env.int("RIDE_MAX_DISTANCE_KM", default=150)
+RIDE_MAX_PASSENGERS = env.int("RIDE_MAX_PASSENGERS", default=6)
+# Book at least this far ahead, so a driver has time to accept.
+RIDE_MIN_NOTICE_HOURS = env.int("RIDE_MIN_NOTICE_HOURS", default=3)
+# A paid ride no driver has accepted this long before pickup is cancelled and refunded.
+RIDE_ASSIGN_DEADLINE_HOURS = env.int("RIDE_ASSIGN_DEADLINE_HOURS", default=1)
+# Guests can cancel (with a full refund) until this long before pickup.
+RIDE_CANCEL_CUTOFF_HOURS = env.int("RIDE_CANCEL_CUTOFF_HOURS", default=2)
+RIDE_PAYMENT_WINDOW_MINUTES = env.int("RIDE_PAYMENT_WINDOW_MINUTES", default=30)
+
+# Address search and listing locations, via OpenStreetMap's Nominatim. Its usage policy allows
+# at most one request a second and no search-as-you-type; set GEOCODER_URL="" to turn it off.
+GEOCODER_URL = env("GEOCODER_URL", default="https://nominatim.openstreetmap.org/search")
+
+# Scheduled tasks (releasing unpaid rides and bookings, refunding rides no driver took) run from
+# `manage.py run_scheduled_tasks`, or from POST /api/tasks/run/ with this secret as a Bearer
+# token, for hosts without cron. Empty turns the endpoint off.
+CRON_SECRET = env("CRON_SECRET", default="")
 
 
 # Payments (Stripe). Leave the keys empty to disable payments.

@@ -7,6 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.bookings.models import Booking
+from apps.rides.geocoding import locate_listing
 from apps.users.permissions import DemoReadOnly
 
 from .filters import PropertyFilter
@@ -31,7 +32,14 @@ class PropertyViewSet(viewsets.ModelViewSet):
     ordering_fields = ["price_per_night", "created_at", "average_rating"]
 
     def perform_create(self, serializer):
-        serializer.save(host=self.request.user)
+        locate_listing(serializer.save(host=self.request.user))
+
+    def perform_update(self, serializer):
+        before = serializer.instance
+        old_address = (before.address, before.city, before.country)
+        listing = serializer.save()
+        if (listing.address, listing.city, listing.country) != old_address or not listing.has_location:
+            locate_listing(listing)
 
     @action(
         detail=True,

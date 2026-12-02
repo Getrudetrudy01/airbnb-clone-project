@@ -1,8 +1,9 @@
 from django.db import models
+from django.db.models import Q
 
 
 class Payment(models.Model):
-    """A booking's payment. Card details never touch our server; Stripe holds them."""
+    """A payment for a booking or a ride. Card details never touch our server; Stripe holds them."""
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
@@ -10,7 +11,11 @@ class Payment(models.Model):
         FAILED = "failed", "Failed"
         REFUNDED = "refunded", "Refunded"
 
-    booking = models.OneToOneField("bookings.Booking", on_delete=models.CASCADE, related_name="payment")
+    # Exactly one of these is set.
+    booking = models.OneToOneField(
+        "bookings.Booking", on_delete=models.CASCADE, related_name="payment", null=True, blank=True
+    )
+    ride = models.OneToOneField("rides.Ride", on_delete=models.CASCADE, related_name="payment", null=True, blank=True)
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     currency = models.CharField(max_length=3)
     payment_method = models.CharField(max_length=30, default="card")
@@ -22,6 +27,13 @@ class Payment(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(booking__isnull=False, ride__isnull=True) | Q(booking__isnull=True, ride__isnull=False),
+                name="payment_for_booking_or_ride",
+            ),
+        ]
 
     def __str__(self):
-        return f"{self.amount} {self.currency.upper()} for booking #{self.booking_id} ({self.status})"
+        target = f"booking #{self.booking_id}" if self.booking_id else f"ride #{self.ride_id}"
+        return f"{self.amount} {self.currency.upper()} for {target} ({self.status})"

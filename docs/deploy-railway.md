@@ -11,7 +11,7 @@ One Railway **web service** runs Django, which serves both the API and the built
             │        │                                          │
             │        ▼                                          │
             │  MySQL           cron (railway.cron.json)         │
-            │                  expire_unpaid_bookings /15 min   │
+            │                  run_scheduled_tasks /15 min      │
             └───────────────────────────────────────────────────┘
 ```
 
@@ -21,7 +21,7 @@ What's already in the repo:
 |---|---|
 | `Dockerfile` | Builds the React app, then the Django image that serves it |
 | `railway.json` | Web service: runs `migrate` before each deploy, health check on `/api/health/` |
-| `railway.cron.json` | Cron service: runs `expire_unpaid_bookings` every 15 minutes |
+| `railway.cron.json` | Cron service: runs `run_scheduled_tasks` every 15 minutes (releases unpaid bookings and rides, refunds rides no driver took) |
 
 ## 1. Create the project and database
 

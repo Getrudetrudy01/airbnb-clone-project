@@ -2,6 +2,7 @@ import logging
 
 import stripe
 from django.conf import settings
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.response import Response
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
-    """Payments for bookings the user made as a guest or received as a host."""
+    """Payments for bookings the user made as a guest or received as a host, and for the user's rides."""
 
     serializer_class = PaymentSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -26,11 +27,11 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
         if getattr(self, "swagger_fake_view", False):  # API schema generation has no real user.
             return Payment.objects.none()
         bookings = Booking.objects.visible_to(self.request.user)
-        return Payment.objects.filter(booking__in=bookings)
+        return Payment.objects.filter(Q(booking__in=bookings) | Q(ride__guest=self.request.user))
 
 
 class CheckoutView(APIView):
-    """Start paying for a booking. Redirect the guest to the returned checkout_url."""
+    """Start paying for a booking or a ride. Redirect the guest to the returned checkout_url."""
 
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = CheckoutSerializer
@@ -42,7 +43,8 @@ class CheckoutView(APIView):
     def post(self, request):
         serializer = CheckoutSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        url = services.start_checkout(booking_id=serializer.validated_data["booking"], user=request.user)
+        data = serializer.validated_data
+        url = services.start_checkout(user=request.user, booking_id=data.get("booking"), ride_id=data.get("ride"))
         return Response({"checkout_url": url}, status=status.HTTP_201_CREATED)
 
 
