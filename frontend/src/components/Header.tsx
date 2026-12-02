@@ -24,6 +24,7 @@ export function Header() {
             <>
               <NavLink to="/trips">Trips</NavLink>
               {user?.role === "host" && <NavLink to="/hosting">Hosting</NavLink>}
+              {user?.role === "driver" && <NavLink to="/driving">Driving</NavLink>}
             </>
           )}
         </nav>

@@ -51,3 +51,38 @@ export function formatMoney(amount: string | number): string {
 export function plural(count: number, one: string, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`;
 }
+
+/** Every calendar day from `start` to `end`, inclusive. */
+export function daysBetween(start: string, end: string): string[] {
+  const days: string[] = [];
+  for (let day = start; day <= end; day = addDays(day, 1)) days.push(day);
+  return days;
+}
+
+/** A timestamp as wall-clock time in a given time zone, e.g. "14:30". */
+export function formatTimeIn(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone }).format(new Date(value));
+}
+
+/** A timestamp's date in a given time zone, e.g. "Mon, 7 Dec 2026". */
+export function formatDateIn(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone,
+  }).format(new Date(value));
+}
+
+/** "47 min" or "1 h 25 min". */
+export function formatDuration(minutes: number) {
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${minutes / 60} h`;
+}
+
+/** "Africa/Nairobi" → "Nairobi"; "America/Argentina/Buenos_Aires" → "Buenos Aires". */
+export function zoneCity(timeZone: string) {
+  return (timeZone.split("/").pop() ?? timeZone).replaceAll("_", " ");
+}

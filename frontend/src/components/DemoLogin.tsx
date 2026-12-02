@@ -5,9 +5,11 @@ import { useDemoAvailable } from "../api/queries";
 import { useAuth } from "../auth/AuthContext";
 import { Notice } from "./ui";
 
-type DemoRole = "guest" | "host";
+type DemoRole = "guest" | "host" | "driver";
 
-/** One-click login as the shared demo guest or host. Hidden when the site has no demo data. */
+const LANDING: Record<DemoRole, string> = { guest: "/trips", host: "/hosting", driver: "/driving" };
+
+/** One-click login as the shared demo guest, host or driver. Hidden when the site has no demo data. */
 export function DemoLogin({ next = "/" }: { next?: string }) {
   const available = useDemoAvailable();
   const { logInAsDemo } = useAuth();
@@ -23,7 +25,7 @@ export function DemoLogin({ next = "/" }: { next?: string }) {
     try {
       await logInAsDemo(role);
       // Without a page to return to, show where the demo has the most to see.
-      navigate(role === "host" ? "/hosting" : next !== "/" ? next : "/trips", { replace: true });
+      navigate(role === "guest" && next !== "/" ? next : LANDING[role], { replace: true });
     } catch (err) {
       setError((err as Error).message);
       setPending(undefined);
@@ -43,6 +45,9 @@ export function DemoLogin({ next = "/" }: { next?: string }) {
         </button>
         <button type="button" className="btn btn--ghost" onClick={() => go("host")} disabled={Boolean(pending)}>
           {pending === "host" ? "Opening…" : "Explore as a host"}
+        </button>
+        <button type="button" className="btn btn--ghost" onClick={() => go("driver")} disabled={Boolean(pending)}>
+          {pending === "driver" ? "Opening…" : "Explore as a driver"}
         </button>
       </div>
     </section>

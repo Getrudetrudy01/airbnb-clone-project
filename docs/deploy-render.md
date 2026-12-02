@@ -141,6 +141,8 @@ Free Render services have no permanent disk, so photos uploaded by hosts disappe
 - [ ] The trip turns **Confirmed** within a few seconds
 - [ ] As a host, upload a photo, then **Manual Deploy → Restart service**, and check the photo is still there
 - [ ] `/admin/` works
+- [ ] As the demo guest, book a stay and pay, then **Book a ride** from that trip and pay for it
+- [ ] **Explore as a driver** shows that ride under *Waiting for a driver*; accept it, and the guest's trip shows the driver and car
 - [ ] cron-job.org's **Test run** of `/api/tasks/run/` returns 200
 - [ ] An hour later, the home page still loads instantly (the pinger is working)
 

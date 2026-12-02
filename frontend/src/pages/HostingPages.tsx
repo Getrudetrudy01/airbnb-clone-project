@@ -169,6 +169,9 @@ function HostActions({ booking }: { booking: Booking }) {
 
 // --- Create / edit ----------------------------------------------------------------
 
+/** The browser's own time zone: usually where a new listing is. */
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+
 const EMPTY: ListingInput = {
   title: "",
   description: "",
@@ -177,7 +180,14 @@ const EMPTY: ListingInput = {
   country: "",
   price_per_night: "",
   max_guests: 2,
+  timezone: "",
 };
+
+/** Every IANA time zone the browser knows, plus the current value in case it's missing. */
+function timeZoneOptions(current: string) {
+  const zones = Intl.supportedValuesOf("timeZone");
+  return current && !zones.includes(current) ? [current, ...zones] : zones;
+}
 
 export function ListingFormPage() {
   const { user } = useAuth();
@@ -228,8 +238,9 @@ function ListingForm({ listing }: { listing?: Listing }) {
           country: listing.country,
           price_per_night: listing.price_per_night,
           max_guests: listing.max_guests,
+          timezone: listing.timezone,
         }
-      : EMPTY,
+      : { ...EMPTY, timezone: browserZone() },
   );
   const [saved, setSaved] = useState(false);
 
@@ -324,6 +335,22 @@ function ListingForm({ listing }: { listing?: Listing }) {
             />
           </Field>
         </div>
+        <Field
+          label="Time zone"
+          htmlFor="l-zone"
+          error={errors.timezone}
+          hint="Where the place is. Guests book rides in this local time."
+        >
+          <select id="l-zone" value={form.timezone} onChange={(e) => set("timezone", e.target.value)}>
+            <option value="">Choose a time zone</option>
+            {timeZoneOptions(form.timezone).map((zone) => (
+              <option key={zone} value={zone}>
+                {zone.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {listing && <RidesStatus listing={listing} />}
 
         {/* Errors tied to a field show under that field; anything else (e.g. "detail") shows here. */}
         {save.isError && !Object.keys(errors).some((key) => key in form) && (
@@ -439,5 +466,19 @@ function PhotoManager({ listing }: { listing: Listing }) {
       {upload.isError && <Notice tone="error">{upload.error.message}</Notice>}
       {remove.isError && <Notice tone="error">{remove.error.message}</Notice>}
     </section>
+  );
+}
+
+/** Whether guests can book rides to this place, and what to fix if not. */
+function RidesStatus({ listing }: { listing: Listing }) {
+  if (listing.rides_available) {
+    return <p className="rides-status rides-status--on">Guests can book rides to and from this place.</p>;
+  }
+  return (
+    <p className="rides-status">
+      {!listing.latitude
+        ? "We couldn't find this street address on the map, so guests can't book rides here yet. Check the address and save again."
+        : "Choose the time zone so guests can book rides here."}
+    </p>
   );
 }

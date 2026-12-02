@@ -7,6 +7,7 @@ import { LoginPage, RegisterPage } from "./pages/AuthPages";
 import { HomePage } from "./pages/HomePage";
 import { HostingPage, ListingFormPage } from "./pages/HostingPages";
 import { ListingPage } from "./pages/ListingPage";
+import { DrivingPage } from "./pages/DrivingPage";
 import { BookingPage, TripsPage } from "./pages/TripsPage";
 
 function ScrollToTop() {
@@ -33,6 +34,7 @@ export function App() {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/trips" element={<RequireAuth><TripsPage /></RequireAuth>} />
           <Route path="/bookings/:id" element={<RequireAuth><BookingPage /></RequireAuth>} />
+          <Route path="/driving" element={<RequireAuth><DrivingPage /></RequireAuth>} />
           <Route path="/hosting" element={<RequireAuth><HostingPage /></RequireAuth>} />
           <Route path="/hosting/listings/:id" element={<RequireAuth><ListingFormPage /></RequireAuth>} />
           <Route
