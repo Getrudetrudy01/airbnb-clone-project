@@ -806,8 +806,9 @@ def test_only_drivers_can_have_a_vehicle(guest):
 
 @pytest.mark.django_db
 def test_admin_pages_load(client, make_user, booking, driver):
-    make_ride(booking, status=Ride.Status.ACCEPTED, driver=driver)
+    ride = make_ride(booking, status=Ride.Status.ACCEPTED, driver=driver)
     client.force_login(make_user(is_staff=True, is_superuser=True))
-    for url in ("/admin/rides/ride/", "/admin/rides/vehicle/", "/admin/rides/ride/1/change/"):
+    # IDs aren't reset between tests on PostgreSQL and MySQL, so never assume one.
+    for url in ("/admin/rides/ride/", "/admin/rides/vehicle/", f"/admin/rides/ride/{ride.pk}/change/"):
         assert client.get(url).status_code == 200, url
     assert client.get("/admin/rides/ride/add/").status_code == 403

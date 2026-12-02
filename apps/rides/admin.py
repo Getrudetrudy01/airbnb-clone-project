@@ -14,10 +14,11 @@ class VehicleAdmin(admin.ModelAdmin):
 @admin.register(Ride)
 class RideAdmin(admin.ModelAdmin):
     list_display = ["id", "booking", "guest", "direction", "pickup_at", "status", "driver", "fare"]
-    list_filter = ["status", "direction"]
+    # A date filter rather than date_hierarchy: on MySQL, date_hierarchy over a date-time
+    # needs the server's time zone tables, which most installs don't load.
+    list_filter = ["status", "direction", "pickup_at"]
     search_fields = ["guest__email", "driver__email", "place_label"]
     raw_id_fields = ["booking", "guest", "driver"]
-    date_hierarchy = "pickup_at"
     # Rides change through the app (payments, accepts, cancellations with refunds),
     # so the admin shows them rather than editing them.
     readonly_fields = [f.name for f in Ride._meta.fields]
