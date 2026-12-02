@@ -9,6 +9,7 @@ from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from apps.bookings.models import Booking
 from apps.properties.models import Property
+from apps.rides.models import Ride, ride_assign_cutoff
 
 from .models import Payment
 
@@ -39,9 +40,15 @@ def _to_minor_units(amount):
     return int((Decimal(amount) * 100).quantize(Decimal("1")))
 
 
+def start_checkout(*, user, booking_id=None, ride_id=None):
+    """Create a Stripe Checkout Session for the guest's booking or ride and return its URL."""
+    if booking_id is not None:
+        return _booking_checkout(booking_id=booking_id, user=user)
+    return _ride_checkout(ride_id=ride_id, user=user)
+
+
 @transaction.atomic
-def start_checkout(*, booking_id, user):
-    """Create a Stripe Checkout Session for the guest's booking and return its URL."""
+def _booking_checkout(*, booking_id, user):
     api_key = _api_key()
     try:
         booking = Booking.objects.select_for_update().select_related("property").get(pk=booking_id, guest=user)
@@ -53,9 +60,59 @@ def start_checkout(*, booking_id, user):
     if booking.is_expired:
         raise ValidationError({"booking": "This reservation expired because it wasn't paid in time."})
 
-    payment = Payment.objects.filter(booking=booking).first()
+    return _open_checkout(
+        api_key=api_key,
+        user=user,
+        target={"booking": booking},
+        amount=booking.total_price,
+        name=booking.property.title,
+        description=f"{booking.nights} nights, {booking.check_in} to {booking.check_out}",
+        return_path=f"/bookings/{booking.pk}?",
+        already_paid={"booking": "This booking has already been paid."},
+    )
+
+
+@transaction.atomic
+def _ride_checkout(*, ride_id, user):
+    api_key = _api_key()
+    try:
+        ride = Ride.objects.select_for_update().select_related("booking__property").get(pk=ride_id, guest=user)
+    except Ride.DoesNotExist as exc:
+        raise NotFound("Ride not found.") from exc
+
+    if ride.effective_status == Ride.Status.CANCELLED:
+        raise ValidationError({"ride": RIDE_NOT_PAYABLE[ride.effective_cancel_reason or Ride.CancelReason.GUEST]})
+    if ride.status != Ride.Status.PENDING:
+        raise ValidationError({"ride": "This ride has already been paid."})
+
+    pickup = ride.pickup_at.astimezone(ride.local_tz)
+    direction = "to" if ride.direction == Ride.Direction.TO_STAY else "from"
+    return _open_checkout(
+        api_key=api_key,
+        user=user,
+        target={"ride": ride},
+        amount=ride.fare,
+        name=f"Ride {direction} {ride.booking.property.title}",
+        description=f"Pickup {pickup:%d %b %Y at %H:%M} local time, about {ride.distance_km} km",
+        return_path=f"/bookings/{ride.booking_id}?ride={ride.pk}&",
+        already_paid={"ride": "This ride has already been paid."},
+    )
+
+
+RIDE_NOT_PAYABLE = {
+    Ride.CancelReason.GUEST: "This ride has been cancelled.",
+    Ride.CancelReason.STAY_CANCELLED: "This ride was cancelled with the stay.",
+    Ride.CancelReason.UNPAID: "This ride expired because it wasn't paid in time. Book it again.",
+    Ride.CancelReason.NO_DRIVER: "It's too close to pickup to arrange a driver now.",
+}
+
+
+def _open_checkout(*, api_key, user, target, amount, name, description, return_path, already_paid):
+    """Open a checkout page for a booking or ride (`target`), replacing any earlier one."""
+    ((kind, obj),) = target.items()
+    payment = Payment.objects.filter(**target).first()
     if payment and payment.status in (Payment.Status.COMPLETED, Payment.Status.REFUNDED):
-        raise ValidationError({"booking": "This booking has already been paid."})
+        raise ValidationError(already_paid)
 
     try:
         if payment and payment.status == Payment.Status.PENDING and payment.stripe_checkout_session_id:
@@ -70,29 +127,26 @@ def start_checkout(*, booking_id, user):
                     "quantity": 1,
                     "price_data": {
                         "currency": settings.PAYMENTS_CURRENCY,
-                        "unit_amount": _to_minor_units(booking.total_price),
-                        "product_data": {
-                            "name": booking.property.title,
-                            "description": f"{booking.nights} nights, {booking.check_in} to {booking.check_out}",
-                        },
+                        "unit_amount": _to_minor_units(amount),
+                        "product_data": {"name": name, "description": description},
                     },
                 }
             ],
-            client_reference_id=str(booking.pk),
-            metadata={"booking_id": str(booking.pk)},
+            client_reference_id=f"{kind}-{obj.pk}" if kind == "ride" else str(obj.pk),
+            metadata={f"{kind}_id": str(obj.pk)},
             customer_email=user.email,
-            success_url=f"{settings.FRONTEND_URL}/bookings/{booking.pk}?payment=success",
-            cancel_url=f"{settings.FRONTEND_URL}/bookings/{booking.pk}?payment=cancelled",
+            success_url=f"{settings.FRONTEND_URL}{return_path}payment=success",
+            cancel_url=f"{settings.FRONTEND_URL}{return_path}payment=cancelled",
             expires_at=int(time.time()) + CHECKOUT_SESSION_LIFETIME_SECONDS,
         )
     except stripe.StripeError as exc:
-        logger.exception("Stripe checkout creation failed for booking %s", booking.pk)
+        logger.exception("Stripe checkout creation failed for %s %s", kind, obj.pk)
         raise PaymentProviderError() from exc
 
     Payment.objects.update_or_create(
-        booking=booking,
+        **target,
         defaults={
-            "amount": booking.total_price,
+            "amount": amount,
             "currency": settings.PAYMENTS_CURRENCY,
             "status": Payment.Status.PENDING,
             "stripe_checkout_session_id": session.id,
@@ -147,10 +201,14 @@ def handle_event(event):
 
 
 def _payment_for_session(session):
-    booking_id = (session.get("metadata") or {}).get("booking_id")
-    if not booking_id:
+    metadata = session.get("metadata") or {}
+    if metadata.get("booking_id"):
+        target = {"booking_id": metadata["booking_id"]}
+    elif metadata.get("ride_id"):
+        target = {"ride_id": metadata["ride_id"]}
+    else:
         return None
-    return Payment.objects.select_for_update().select_related("booking").filter(booking_id=booking_id).first()
+    return Payment.objects.select_for_update().filter(**target).first()
 
 
 @transaction.atomic
@@ -167,6 +225,9 @@ def _mark_paid(session):
     payment.stripe_payment_intent_id = session.get("payment_intent") or ""
     payment.save()
 
+    if payment.ride_id:
+        _ride_paid(payment)
+        return
     booking = Booking.objects.select_for_update().select_related("property").get(pk=payment.booking_id)
     if booking.status == Booking.Status.CANCELLED:
         # The guest cancelled while the checkout page was open: give the money back.
@@ -180,6 +241,22 @@ def _mark_paid(session):
         else:
             booking.status = Booking.Status.CONFIRMED
         booking.save(update_fields=["status", "updated_at"])
+
+
+def _ride_paid(payment):
+    ride = Ride.objects.select_for_update().get(pk=payment.ride_id)
+    if ride.status == Ride.Status.CANCELLED:
+        # Cancelled (or released as unpaid) while the checkout page was open.
+        refund(payment)
+    elif ride.status == Ride.Status.PENDING:
+        if ride.pickup_at <= ride_assign_cutoff():
+            # Paid too late for a driver to be arranged: give the money back.
+            refund(payment)
+            ride.status, ride.cancel_reason = Ride.Status.CANCELLED, Ride.CancelReason.NO_DRIVER
+        else:
+            # Even if the payment window has passed, the ride can still happen, so keep it.
+            ride.status = Ride.Status.REQUESTED
+        ride.save(update_fields=["status", "cancel_reason", "updated_at"])
 
 
 def _dates_taken_by_others(booking):

@@ -1,3 +1,5 @@
+from zoneinfo import available_timezones
+
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -7,6 +9,16 @@ from .models import Property, PropertyImage
 from .photos import photo_urls
 
 MAX_IMAGE_SIZE = 5 * 1024 * 1024
+
+
+def _time_zones():
+    global _TIME_ZONES
+    if _TIME_ZONES is None:
+        _TIME_ZONES = available_timezones()
+    return _TIME_ZONES
+
+
+_TIME_ZONES = None
 
 
 class PhotoCreditSerializer(serializers.Serializer):
@@ -70,13 +82,25 @@ class PropertySerializer(serializers.ModelSerializer):
             "country",
             "price_per_night",
             "max_guests",
+            "latitude",
+            "longitude",
+            "timezone",
+            "rides_available",
             "images",
             "average_rating",
             "review_count",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "host", "images", "created_at", "updated_at"]
+        # Coordinates come from the address (looked up on save), never from the client.
+        read_only_fields = ["id", "host", "images", "latitude", "longitude", "created_at", "updated_at"]
+
+    rides_available = serializers.BooleanField(read_only=True)
+
+    def validate_timezone(self, value):
+        if value and value not in _time_zones():
+            raise serializers.ValidationError("Choose a time zone such as Africa/Nairobi or Europe/Lisbon.")
+        return value
 
     def get_average_rating(self, obj) -> float | None:
         value = getattr(obj, "average_rating", None)

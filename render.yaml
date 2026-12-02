@@ -26,6 +26,9 @@ services:
         value: "0"
       - key: SEED_DEMO
         value: "False" # "True" loads the demo listings: for a demo site only.
+      # Bearer token for POST /api/tasks/run/, which cron-job.org calls (docs/deploy-render.md).
+      - key: CRON_SECRET
+        generateValue: true
       # Set these in the dashboard; they're secrets, so they never live in the repo.
       - key: DATABASE_URL
         sync: false # Neon's direct (not pooled) connection string

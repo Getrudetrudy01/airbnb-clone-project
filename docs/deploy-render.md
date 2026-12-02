@@ -12,6 +12,7 @@ Render runs one **web service**: Django serving the API, the admin and the built
              Neon PostgreSQL  (free plan, sleeps when idle)
 
  cron-job.org ──▶ /api/health/live/ every 10 minutes, so Render never puts the service to sleep
+              └─▶ /api/tasks/run/   every 3 hours: releases unpaid rides, refunds rides no driver took
 ```
 
 The web service is described in [`render.yaml`](../render.yaml). Every time it starts, [`scripts/start.sh`](../scripts/start.sh) runs migrations, creates the admin account if it doesn't exist yet, optionally loads demo data, then starts Gunicorn. Running it again changes nothing, so restarts are safe.
@@ -61,9 +62,9 @@ Keep this string private: it contains the database password.
 
 ## 3. Optional: demo data
 
-For a portfolio or demo site: service → **Environment** → set `SEED_DEMO` to `True` → **Save, rebuild and deploy**. The next start creates 12 listings with photos, demo hosts and guests (password `Keyhouse-demo-2026`). Set it back to `False` afterwards. It won't create duplicates either way.
+For a portfolio or demo site: service → **Environment** → set `SEED_DEMO` to `True` → **Save, rebuild and deploy**. The next start creates 12 listings with photos, demo hosts and guests, and a demo driver with a car (password `Keyhouse-demo-2026`). Set it back to `False` afterwards. It won't create duplicates either way.
 
-The demo photos ship with the app as static files, so unlike uploaded photos they survive restarts without a bucket. **Seeded before photos were added?** Run the seed again the same way: it keeps the existing demo data and only adds photos to listings that have none.
+The demo photos ship with the app as static files, so unlike uploaded photos they survive restarts without a bucket. **Seeded before photos or rides were added?** Run the seed again the same way: it keeps the existing demo data and only adds what's missing: photos, the listings' map locations and time zones, and the demo driver.
 
 Don't do this on a site with real users.
 
@@ -85,6 +86,20 @@ Why this URL and these settings:
 - Render's free plan includes 750 instance hours a month. One service kept awake all month uses about 744, so this fits, but it leaves no free hours for a second free service on the same account.
 
 When Neon has paused, the first request that needs the database waits about half a second while it wakes. Visitors won't notice.
+
+### Scheduled tasks for rides
+
+A few things need doing on a timer: releasing rides that weren't paid in time, and **refunding** paid rides that no driver accepted by an hour before pickup. Guests see those rides as cancelled straight away either way; the job records it and sends the refund. Render's free plan has no cron, so cron-job.org runs it too:
+
+1. In Render → `keyhouse` → **Environment**, copy the value of `CRON_SECRET` (the Blueprint generates one; add it yourself if your service predates it).
+2. In cron-job.org, **Create cronjob**:
+   - **URL:** `https://<service-name>.onrender.com/api/tasks/run/`
+   - **Schedule:** every 3 hours
+   - **Advanced → Request method:** `POST`
+   - **Advanced → Headers:** `Authorization` = `Bearer <CRON_SECRET>`
+3. **Test run** should return status 200 with counts, e.g. `{"unpaid_bookings": 0, "lapsed_rides": 0}`.
+
+Why every 3 hours rather than every 10 minutes: unlike the pinger, this job uses the database, and each run keeps Neon awake for about 5 minutes. Every 3 hours costs about 20 of the 100 free compute hours a month; every 10 minutes would use them all. The trade-off is that a refund for an unaccepted ride can take up to 3 hours to go through. With a paid database, run it every 10 minutes.
 
 ## 5. Keep uploaded photos
 
@@ -126,6 +141,7 @@ Free Render services have no permanent disk, so photos uploaded by hosts disappe
 - [ ] The trip turns **Confirmed** within a few seconds
 - [ ] As a host, upload a photo, then **Manual Deploy → Restart service**, and check the photo is still there
 - [ ] `/admin/` works
+- [ ] cron-job.org's **Test run** of `/api/tasks/run/` returns 200
 - [ ] An hour later, the home page still loads instantly (the pinger is working)
 
 ## Moving an existing service to Neon
@@ -159,7 +175,7 @@ For a Keyhouse service that was created from the older Blueprint, with a Render 
 | Render: 750 instance hours a month | Enough to keep one service awake all month, not two. |
 | Neon: 100 compute hours a month, 1 GB storage | Plenty for a demo, as long as the database can pause when idle (step 4 explains how). |
 | Neon pauses the database after 5 minutes idle | The next request waits about half a second. |
-| No cron jobs | Not needed. Unpaid reservations stop holding dates after `BOOKING_PAYMENT_WINDOW_MINUTES` (60) by themselves. The `expire_unpaid_bookings` command only tidies their stored status; on a paid plan you can add it as a Render Cron Job (`python manage.py expire_unpaid_bookings`, every 15 minutes). |
+| No cron jobs | cron-job.org calls `/api/tasks/run/` instead ([scheduled tasks](#scheduled-tasks-for-rides)). Unpaid reservations stop holding dates by themselves; the job records that and refunds rides no driver took. On a paid plan you can use a Render Cron Job running `python manage.py run_scheduled_tasks` instead. |
 | No permanent disk on Render | Use a bucket for photos (step 5). |
 
 ## Using your own domain
