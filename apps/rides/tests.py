@@ -707,6 +707,45 @@ def test_place_search_when_unavailable(guest_client, settings):
     assert guest_client.get("/api/places/", {"q": "JK"}).status_code == 400  # too short
 
 
+PHOTON_JKIA = {
+    "features": [
+        {
+            "geometry": {"coordinates": [36.9275, -1.3192]},
+            "properties": {"name": "JKIA", "street": "Airport South Road", "city": "Nairobi", "country": "Kenya"},
+        },
+        {
+            "geometry": {"coordinates": [36.9276, -1.3193]},
+            "properties": {"name": "JKIA", "street": "Airport South Road", "city": "Nairobi", "country": "Kenya"},
+        },
+        {"geometry": {"coordinates": []}, "properties": {"name": "No coordinates"}},
+    ]
+}
+
+
+@pytest.mark.django_db
+def test_place_search_falls_back_to_photon(guest_client, settings, caplog):
+    import urllib.error
+
+    settings.GEOCODER_URL = "https://geocoder.test/search"
+    settings.GEOCODER_FALLBACK_URL = "https://photon.test/api/"
+    refused = urllib.error.HTTPError(settings.GEOCODER_URL, 403, "Forbidden", {}, None)
+    with mock.patch("urllib.request.urlopen", side_effect=[refused, nominatim_response(PHOTON_JKIA)]) as urlopen:
+        response = guest_client.get("/api/places/", {"q": "JKIA", "near_latitude": "-1.29", "near_longitude": "36.78"})
+
+    assert response.status_code == 200
+    assert response.data == [
+        {"label": "JKIA, Airport South Road, Nairobi, Kenya", "latitude": "-1.319200", "longitude": "36.927500"}
+    ]
+    photon = urlopen.call_args_list[1].args[0]
+    assert photon.full_url.startswith("https://photon.test/api/?")
+    assert "lat=-1.29" in photon.full_url and "lon=36.78" in photon.full_url
+    assert "Nominatim failed: HTTP 403" in caplog.text
+
+    # When both fail, search says it's unavailable.
+    with mock.patch("urllib.request.urlopen", side_effect=[refused, OSError("timed out")]):
+        assert guest_client.get("/api/places/", {"q": "Westlands"}).status_code == 503
+
+
 @pytest.mark.django_db
 def test_listings_are_located_from_their_address(api_client, host, settings):
     settings.GEOCODER_URL = "https://geocoder.test/search"

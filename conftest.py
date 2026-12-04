@@ -100,3 +100,4 @@ def _no_https_redirect(settings):
 def _no_geocoding(settings):
     # Never call OpenStreetMap from tests. Tests of geocoding turn it back on and mock the request.
     settings.GEOCODER_URL = ""
+    settings.GEOCODER_FALLBACK_URL = ""
