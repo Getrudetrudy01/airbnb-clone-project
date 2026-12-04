@@ -201,6 +201,8 @@ RIDE_PAYMENT_WINDOW_MINUTES = env.int("RIDE_PAYMENT_WINDOW_MINUTES", default=30)
 # Address search and listing locations, via OpenStreetMap's Nominatim. Its usage policy allows
 # at most one request a second and no search-as-you-type; set GEOCODER_URL="" to turn it off.
 GEOCODER_URL = env("GEOCODER_URL", default="https://nominatim.openstreetmap.org/search")
+# Used when Nominatim refuses or fails: it turns away some cloud hosts' addresses. Empty turns it off.
+GEOCODER_FALLBACK_URL = env("GEOCODER_FALLBACK_URL", default="https://photon.komoot.io/api/")
 
 # Scheduled tasks (releasing unpaid rides and bookings, refunding rides no driver took) run from
 # `manage.py run_scheduled_tasks`, or from POST /api/tasks/run/ with this secret as a Bearer
