@@ -654,7 +654,7 @@ def test_scheduled_tasks_endpoint(api_client, settings, booking):
     Ride.objects.filter(pk=lapsed.pk).update(created_at=timezone.now() - timedelta(hours=1))
     response = api_client.post(url, HTTP_AUTHORIZATION="Bearer s3cret-value")
     assert response.status_code == 200
-    assert response.data == {"unpaid_bookings": 0, "lapsed_rides": 1}
+    assert response.data == {"unpaid_bookings": 0, "lapsed_rides": 1, "expired_refresh_tokens": 0}
 
 
 @pytest.mark.django_db

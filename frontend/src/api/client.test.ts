@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
-import { ApiError, api, errorMessage, fieldErrors, getTokens, handleSessionExpired, setTokens } from "./client";
+import {
+  ApiError,
+  api,
+  errorMessage,
+  fieldErrors,
+  handleSessionExpired,
+  hasSession,
+  setAccessToken,
+  watchOtherTabs,
+} from "./client";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -11,6 +20,8 @@ let fetchMock: FetchMock;
 let sessionExpired: Mock<() => void>;
 
 beforeEach(() => {
+  setAccessToken(null);
+  localStorage.clear();
   fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
   vi.stubGlobal("fetch", fetchMock);
   sessionExpired = vi.fn<() => void>();
@@ -18,9 +29,10 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-const authHeader = (call: [string, RequestInit]) => call[1].headers as Record<string, string>;
+const headersOf = (call: [string, RequestInit]) => call[1].headers as Record<string, string>;
 const urls = () => fetchMock.mock.calls.map((call) => call[0]);
 
 /** A server whose access tokens are "old" (expired) or "new"; refreshing swaps one for the other. */
@@ -34,14 +46,14 @@ function serverWithExpiredToken(refresh: () => Promise<Response> | Response = ()
 
 describe("api", () => {
   it("sends the access token and drops empty query parameters", async () => {
-    setTokens({ access: "abc", refresh: "r" });
+    setAccessToken("abc");
     fetchMock.mockResolvedValue(json(200, { ok: true }));
 
     const data = await api("/api/properties/", { params: { city: "Lisbon", guests: 2, max_price: "", page: null } });
 
     expect(data).toEqual({ ok: true });
     expect(urls()).toEqual(["/api/properties/?city=Lisbon&guests=2"]);
-    expect(authHeader(fetchMock.mock.calls[0]).Authorization).toBe("Bearer abc");
+    expect(headersOf(fetchMock.mock.calls[0]).Authorization).toBe("Bearer abc");
   });
 
   it("sends JSON bodies with a content type, and FormData without one", async () => {
@@ -50,9 +62,9 @@ describe("api", () => {
     await api("/api/a/", { method: "POST", body: { name: "Kyoto" } });
     await api("/api/b/", { method: "POST", body: new FormData() });
 
-    expect(authHeader(fetchMock.mock.calls[0])["Content-Type"]).toBe("application/json");
+    expect(headersOf(fetchMock.mock.calls[0])["Content-Type"]).toBe("application/json");
     expect((fetchMock.mock.calls[0][1] as RequestInit).body).toBe('{"name":"Kyoto"}');
-    expect(authHeader(fetchMock.mock.calls[1])["Content-Type"]).toBeUndefined();
+    expect(headersOf(fetchMock.mock.calls[1])["Content-Type"]).toBeUndefined();
   });
 
   it("returns undefined for 204 No Content", async () => {
@@ -61,20 +73,21 @@ describe("api", () => {
     await expect(api("/api/bookings/1/", { method: "DELETE" })).resolves.toBeUndefined();
   });
 
-  it("refreshes an expired access token and retries the request once", async () => {
-    setTokens({ access: "old", refresh: "r1" });
+  it("refreshes an expired access token with the cookie, then retries once", async () => {
+    setAccessToken("old");
     serverWithExpiredToken();
 
     await expect(api("/api/users/me/")).resolves.toEqual({ url: "/api/users/me/" });
 
     expect(urls()).toEqual(["/api/users/me/", "/api/auth/refresh/", "/api/users/me/"]);
-    expect(JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)).toEqual({ refresh: "r1" });
-    expect(getTokens()).toEqual({ access: "new", refresh: "r1" });
+    // No refresh token in the request: the browser sends the HttpOnly cookie by itself.
+    expect((fetchMock.mock.calls[1][1] as RequestInit).body).toBeUndefined();
+    expect(headersOf(fetchMock.mock.calls[2]).Authorization).toBe("Bearer new");
     expect(sessionExpired).not.toHaveBeenCalled();
   });
 
   it("shares one refresh between requests that fail at the same time", async () => {
-    setTokens({ access: "old", refresh: "r1" });
+    setAccessToken("old");
     let finishRefresh!: () => void;
     serverWithExpiredToken(() => new Promise((resolve) => (finishRefresh = () => resolve(json(200, { access: "new" })))));
 
@@ -88,16 +101,42 @@ describe("api", () => {
     expect(urls().filter((u) => u === "/api/auth/refresh/")).toHaveLength(1);
   });
 
-  it("signs out when the refresh token is rejected too", async () => {
-    setTokens({ access: "old", refresh: "r1" });
-    serverWithExpiredToken(() => json(401, { detail: "Token is blacklisted" }));
+  it("takes turns with other tabs when the browser supports locks", async () => {
+    type LockRequest = (name: string, task: () => Promise<unknown>) => Promise<unknown>;
+    const request = vi.fn<LockRequest>(async (_name, task) => task());
+    Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+    try {
+      setAccessToken("old");
+      serverWithExpiredToken();
+
+      await api("/api/users/me/");
+
+      expect(request).toHaveBeenCalledWith("keyhouse-refresh", expect.any(Function));
+    } finally {
+      Reflect.deleteProperty(navigator, "locks");
+    }
+  });
+
+  it("signs out when the refresh cookie is rejected too", async () => {
+    setAccessToken("old");
+    serverWithExpiredToken(() => json(401, { detail: "You're not logged in." }));
 
     const error = await api("/api/users/me/").catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(401);
-    expect(getTokens()).toBeNull();
+    expect(hasSession()).toBe(false);
     expect(sessionExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays signed in when the refresh fails for another reason", async () => {
+    setAccessToken("old");
+    serverWithExpiredToken(() => json(503, null));
+
+    await expect(api("/api/users/me/")).rejects.toThrow("Token expired");
+
+    expect(hasSession()).toBe(true);
+    expect(sessionExpired).not.toHaveBeenCalled();
   });
 
   it("doesn't try to refresh when nobody is signed in", async () => {
@@ -124,20 +163,39 @@ describe("api", () => {
   });
 });
 
-describe("token storage", () => {
-  it("survives storage being unavailable", () => {
-    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+describe("the session flag", () => {
+  it("records that someone is logged in, but never a token", () => {
+    localStorage.setItem("keyhouse.tokens", '{"access":"a","refresh":"r"}'); // Left by an earlier version.
+
+    setAccessToken("secret-access-token");
+
+    expect(hasSession()).toBe(true);
+    expect(JSON.stringify({ ...localStorage })).not.toContain("secret");
+    expect(localStorage.getItem("keyhouse.tokens")).toBeNull();
+  });
+
+  it("assumes a session might exist when storage is unavailable", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("SecurityError");
     });
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError");
     });
 
-    expect(getTokens()).toBeNull();
-    expect(() => setTokens({ access: "a", refresh: "r" })).not.toThrow();
+    expect(() => setAccessToken("a")).not.toThrow();
+    expect(hasSession()).toBe(true);
+  });
 
-    getItem.mockRestore();
-    setItem.mockRestore();
+  it("notices another tab logging out", () => {
+    const ended = vi.fn<() => void>();
+    const stop = watchOtherTabs(ended);
+    setAccessToken("a");
+
+    localStorage.removeItem("keyhouse.session"); // What the other tab does.
+    window.dispatchEvent(new StorageEvent("storage", { key: "keyhouse.session", newValue: null }));
+    stop();
+
+    expect(ended).toHaveBeenCalledTimes(1);
   });
 });
 

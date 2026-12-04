@@ -31,6 +31,8 @@ def test_create_superuser_is_admin():
 REGISTER_URL = "/api/auth/register/"
 LOGIN_URL = "/api/auth/login/"
 REFRESH_URL = "/api/auth/refresh/"
+LOGOUT_URL = "/api/auth/logout/"
+REFRESH_COOKIE = "keyhouse_refresh"
 ME_URL = "/api/users/me/"
 
 STRONG_PASSWORD = "Tr1cky-Passw0rd!"
@@ -83,10 +85,22 @@ def test_register_rejects_duplicate_email(api_client, user):
 
 
 @pytest.mark.django_db
-def test_login_returns_tokens(api_client, user):
+def test_login_returns_access_token_and_sets_refresh_cookie(api_client, user):
     response = login(api_client, user.email)
     assert response.status_code == 200
-    assert {"access", "refresh"} <= response.data.keys()
+    assert set(response.data) == {"access"}  # The refresh token never reaches the page's scripts.
+    cookie = response.cookies[REFRESH_COOKIE]
+    assert cookie.value
+    assert cookie["httponly"] is True
+    assert cookie["samesite"] == "Strict"
+    assert cookie["path"] == "/api/auth/"
+    assert cookie["max-age"] == 7 * 24 * 3600
+
+
+@pytest.mark.django_db
+def test_refresh_cookie_is_secure_outside_development(api_client, user, settings):
+    settings.REFRESH_COOKIE_SECURE = True
+    assert login(api_client, user.email).cookies[REFRESH_COOKIE]["secure"] is True
 
 
 @pytest.mark.django_db
@@ -96,11 +110,72 @@ def test_login_wrong_password(api_client, user):
 
 
 @pytest.mark.django_db
-def test_refresh_returns_new_access_token(api_client, user):
-    refresh = login(api_client, user.email).data["refresh"]
-    response = api_client.post(REFRESH_URL, {"refresh": refresh}, format="json")
+def test_refresh_uses_the_cookie_and_rotates_it(api_client, user):
+    first = login(api_client, user.email).cookies[REFRESH_COOKIE].value
+
+    response = api_client.post(REFRESH_URL)  # The test client sends the cookie it was given.
+
     assert response.status_code == 200
-    assert "access" in response.data
+    assert set(response.data) == {"access"}
+    second = response.cookies[REFRESH_COOKIE].value
+    assert second != first
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
+    assert api_client.get(ME_URL).status_code == 200
+
+    # The old refresh token was revoked when it was used, so a stolen copy is worthless.
+    api_client.cookies[REFRESH_COOKIE] = first
+    stale = api_client.post(REFRESH_URL)
+    assert stale.status_code == 401
+    assert stale.cookies[REFRESH_COOKIE].value == ""  # The browser is told to drop it.
+
+
+@pytest.mark.django_db
+def test_refresh_ignores_tokens_in_the_body(api_client, user):
+    from rest_framework.test import APIClient
+
+    refresh = login(api_client, user.email).cookies[REFRESH_COOKIE].value
+    response = APIClient().post(REFRESH_URL, {"refresh": refresh}, format="json")
+    assert response.status_code == 401
+    assert response.data == {"detail": "You're not logged in."}
+
+
+@pytest.mark.django_db
+def test_refresh_rejects_deactivated_accounts(api_client, user):
+    login(api_client, user.email)
+    user.is_active = False
+    user.save()
+    assert api_client.post(REFRESH_URL).status_code == 401
+
+
+@pytest.mark.django_db
+def test_logout_revokes_the_refresh_token(api_client, user):
+    token = login(api_client, user.email).cookies[REFRESH_COOKIE].value
+
+    response = api_client.post(LOGOUT_URL)
+
+    assert response.status_code == 204
+    assert response.cookies[REFRESH_COOKIE].value == ""
+    api_client.cookies[REFRESH_COOKIE] = token  # Even if the cookie had been copied first,
+    assert api_client.post(REFRESH_URL).status_code == 401  # it no longer works.
+    assert api_client.post(LOGOUT_URL).status_code == 204  # Logging out twice is harmless.
+
+
+@pytest.mark.django_db
+def test_expired_refresh_tokens_are_cleaned_up(api_client, user):
+    from datetime import timedelta
+
+    from django.utils import timezone
+    from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
+
+    from apps.tasks import run_scheduled_tasks
+
+    login(api_client, user.email)
+    api_client.post(REFRESH_URL)  # Rotating revokes the first token: two recorded, one revoked.
+    OutstandingToken.objects.filter(user=user).update(expires_at=timezone.now() - timedelta(seconds=1))
+    login(api_client, user.email)  # Still valid, so kept.
+
+    assert run_scheduled_tasks()["expired_refresh_tokens"] == 2
+    assert OutstandingToken.objects.filter(user=user).count() == 1
 
 
 @pytest.mark.django_db
@@ -211,8 +286,10 @@ def test_demo_unavailable_without_demo_data(api_client):
 @pytest.mark.parametrize("role", ["guest", "host"])
 def test_demo_login_returns_working_tokens(api_client, demo_accounts, role):
     assert api_client.get(DEMO_URL).data == {"available": True}
-    tokens = api_client.post(DEMO_URL, {"role": role}, format="json").data
-    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+    response = api_client.post(DEMO_URL, {"role": role}, format="json")
+    assert set(response.data) == {"access"}
+    assert response.cookies[REFRESH_COOKIE]["httponly"] is True
+    api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
     me = api_client.get(ME_URL).data
     assert me["is_demo"] is True
     assert me["role"] == ("host" if role == "host" else "guest")
