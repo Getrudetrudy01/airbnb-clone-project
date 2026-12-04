@@ -1,10 +1,3 @@
-const TOKENS_KEY = "keyhouse.tokens";
-
-interface Tokens {
-  access: string;
-  refresh: string;
-}
-
 export class ApiError extends Error {
   status: number;
   data: unknown;
@@ -16,30 +9,94 @@ export class ApiError extends Error {
   }
 }
 
-// --- Token storage ---------------------------------------------------------
-// Storage can be unavailable (private mode, blocked site data), so every access is guarded.
+// --- Session -------------------------------------------------------------------
+// The access token lives only in memory. The refresh token is in a cookie the server sets
+// with HttpOnly, so no script on the page can read it; /api/auth/refresh/ swaps it for a new
+// access token. A flag in localStorage, which holds no secret, remembers that someone is
+// probably logged in, so visitors who never logged in don't trigger a refresh on each load.
 
-export function getTokens(): Tokens | null {
+const SESSION_KEY = "keyhouse.session";
+const OLD_TOKENS_KEY = "keyhouse.tokens"; // Where earlier versions kept both tokens.
+
+let accessToken: string | null = null;
+
+// Storage can be unavailable (private mode, blocked site data), so every access is guarded.
+function writeFlag(loggedIn: boolean) {
   try {
-    const raw = localStorage.getItem(TOKENS_KEY);
-    return raw ? (JSON.parse(raw) as Tokens) : null;
+    if (loggedIn) localStorage.setItem(SESSION_KEY, "1");
+    else localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(OLD_TOKENS_KEY);
   } catch {
-    return null;
+    // Without storage, a reload asks the server anyway (see hasSession).
   }
 }
 
-export function setTokens(tokens: Tokens | null) {
+/** Whether a session may exist to restore. Without storage, assume one might. */
+export function hasSession(): boolean {
   try {
-    if (tokens) localStorage.setItem(TOKENS_KEY, JSON.stringify(tokens));
-    else localStorage.removeItem(TOKENS_KEY);
+    return localStorage.getItem(SESSION_KEY) === "1";
   } catch {
-    // Without storage the session simply lasts until the tab closes.
+    return true;
   }
+}
+
+export function setAccessToken(token: string | null) {
+  accessToken = token;
+  writeFlag(token !== null);
+}
+
+/** Call `onEnded` when another tab logs out. */
+export function watchOtherTabs(onEnded: () => void) {
+  const listener = (event: StorageEvent) => {
+    if ((event.key === SESSION_KEY || event.key === null) && !hasSession()) {
+      accessToken = null;
+      onEnded();
+    }
+  };
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
 }
 
 let onSessionExpired: () => void = () => {};
 export function handleSessionExpired(callback: () => void) {
   onSessionExpired = callback;
+}
+
+/** "ended": the server refused the refresh cookie. "unavailable": no answer; try again later. */
+export type RefreshResult = "ok" | "ended" | "unavailable";
+
+let refreshing: Promise<RefreshResult> | null = null;
+
+/**
+ * Each refresh token works once: the server replaces the cookie every time. So tabs take
+ * turns, using the Web Locks API where the browser has it; otherwise two tabs refreshing at
+ * the same moment could use the same token, and the slower one would be logged out.
+ */
+function oneTabAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  return locks ? locks.request("keyhouse-refresh", task) : task();
+}
+
+/** Swap the refresh cookie for a new access token. Calls made meanwhile share the result. */
+export function refreshSession(): Promise<RefreshResult> {
+  refreshing ??= oneTabAtATime(() =>
+    fetch("/api/auth/refresh/", { method: "POST", headers: { Accept: "application/json" } }),
+  )
+    .then(async (response): Promise<RefreshResult> => {
+      if (response.status === 401) {
+        setAccessToken(null);
+        return "ended";
+      }
+      if (!response.ok) return "unavailable";
+      const data = (await response.json()) as { access: string };
+      setAccessToken(data.access);
+      return "ok";
+    })
+    .catch((): RefreshResult => "unavailable")
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
 }
 
 // --- Requests ----------------------------------------------------------------
@@ -50,30 +107,6 @@ interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: Body;
   params?: Record<string, string | number | undefined | null>;
-}
-
-let refreshing: Promise<boolean> | null = null;
-
-async function refreshAccessToken(): Promise<boolean> {
-  const tokens = getTokens();
-  if (!tokens) return false;
-  // Several requests may fail at once; share a single refresh between them.
-  refreshing ??= fetch("/api/auth/refresh/", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh: tokens.refresh }),
-  })
-    .then(async (response) => {
-      if (!response.ok) return false;
-      const data = (await response.json()) as { access: string };
-      setTokens({ ...tokens, access: data.access });
-      return true;
-    })
-    .catch(() => false)
-    .finally(() => {
-      refreshing = null;
-    });
-  return refreshing;
 }
 
 function buildUrl(path: string, params?: RequestOptions["params"]) {
@@ -87,8 +120,8 @@ function buildUrl(path: string, params?: RequestOptions["params"]) {
 export async function api<T>(path: string, options: RequestOptions = {}, retry = true): Promise<T> {
   const { method = "GET", body, params } = options;
   const headers: Record<string, string> = { Accept: "application/json" };
-  const tokens = getTokens();
-  if (tokens) headers.Authorization = `Bearer ${tokens.access}`;
+  const sentToken = accessToken;
+  if (sentToken) headers.Authorization = `Bearer ${sentToken}`;
 
   let payload: BodyInit | undefined;
   if (body instanceof FormData) {
@@ -105,10 +138,11 @@ export async function api<T>(path: string, options: RequestOptions = {}, retry =
     throw new ApiError(0, { detail: "Can't reach the server. Check your connection and try again." });
   }
 
-  if (response.status === 401 && tokens && retry) {
-    if (await refreshAccessToken()) return api<T>(path, options, false);
-    setTokens(null);
-    onSessionExpired();
+  if (response.status === 401 && sentToken && retry) {
+    // Another request may have refreshed the token while this one was out.
+    const result = accessToken && accessToken !== sentToken ? "ok" : await refreshSession();
+    if (result === "ok") return api<T>(path, options, false);
+    if (result === "ended") onSessionExpired();
   }
 
   if (response.status === 204) return undefined as T;

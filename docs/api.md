@@ -7,9 +7,10 @@ Interactive docs are served by the app itself: **Swagger UI** at `/api/docs/` (c
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
 | POST | `/api/auth/register/` | — | Create an account (`role`: `guest` or `host`) |
-| POST | `/api/auth/login/` | — | Get `access` + `refresh` JWT tokens |
-| POST | `/api/auth/refresh/` | — | Get a new access token from a refresh token |
-| GET / POST | `/api/auth/demo/` | — | Whether demo login is available; log in as the demo `guest` or `host` |
+| POST | `/api/auth/login/` | — | Get an `access` token; the refresh token is set as a cookie |
+| POST | `/api/auth/refresh/` | Refresh cookie | Get a new access token; the cookie is replaced |
+| POST | `/api/auth/logout/` | Refresh cookie | Revoke the refresh token and remove the cookie |
+| GET / POST | `/api/auth/demo/` | — | Whether demo login is available; log in as the demo `guest`, `host` or `driver` |
 | GET / PATCH | `/api/users/me/` | Bearer | View or update your profile |
 | GET | `/api/properties/` | — | List listings (filters below) |
 | POST | `/api/properties/` | Host | Create a listing |
@@ -40,7 +41,15 @@ Interactive docs are served by the app itself: **Swagger UI** at `/api/docs/` (c
 | POST | `/api/payments/webhook/` | Stripe signature | Stripe event receiver |
 | POST | `/api/tasks/run/` | `Bearer <CRON_SECRET>` | Run the scheduled tasks (see below) |
 
-Send the access token as `Authorization: Bearer <token>`. Access tokens last 15 minutes and refresh tokens 7 days. Register and login are limited to 10 requests per minute.
+Send the access token as `Authorization: Bearer <token>`. Access tokens last 15 minutes. Register and login are limited to 10 requests per minute.
+
+The refresh token never appears in a response body. Logging in sets it as the `keyhouse_refresh` cookie:
+- **HttpOnly:** scripts on the page can't read it.
+- **SameSite=Strict:** other sites can't make the browser send it.
+- **Path `/api/auth/`:** it isn't sent with other API calls.
+- **Secure:** HTTPS only, except in local development (`REFRESH_COOKIE_SECURE`).
+
+It lasts 7 days and works once: each refresh returns a new one and revokes the old, so a stolen copy stops working as soon as either copy is used. Outside a browser, keep the cookie with a cookie jar, for example `curl -c jar -b jar`.
 
 **Listing filters:** `city`, `country`, `min_price`, `max_price`, `guests` (minimum capacity), `check_in` + `check_out` (only show available listings), `search` (title/description/location) and `ordering` (`price_per_night`, `average_rating`, `-created_at`, ...). Each listing includes `average_rating` and `review_count`.
 

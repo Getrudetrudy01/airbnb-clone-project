@@ -47,6 +47,7 @@ DJANGO_APPS = [
 THIRD_PARTY_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
     "django_filters",
     "corsheaders",
     "drf_spectacular",
@@ -154,11 +155,20 @@ SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=env.int("JWT_ACCESS_MINUTES", default=15)),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=env.int("JWT_REFRESH_DAYS", default=7)),
     "AUTH_HEADER_TYPES": ("Bearer",),
+    # Each refresh token works once: refreshing returns a new one and revokes the old.
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
 }
+# Browsers get the refresh token in an HttpOnly cookie that only /api/auth/ receives, so
+# scripts on the page can never read it. Secure (HTTPS-only) everywhere except local development.
+REFRESH_COOKIE_SECURE = env.bool("REFRESH_COOKIE_SECURE", default=not DEBUG)
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Airbnb Clone API",
-    "DESCRIPTION": "Listings, bookings, reviews and payments. Send `Authorization: Bearer <access token>`.",
+    "DESCRIPTION": (
+        "Listings, bookings, reviews, payments and rides. Send `Authorization: Bearer <access token>`. "
+        "Logging in also sets the refresh token as an HttpOnly cookie, which POST /api/auth/refresh/ reads."
+    ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     # Several serializers have a "role" field with different choices; name each set explicitly.
